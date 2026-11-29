@@ -234,6 +234,7 @@ private struct AppRow: View {
 /// Tucking other menu bar icons away inside the eye.
 private struct MenuBarSection: View {
     @EnvironmentObject private var prefs: Preferences
+    @EnvironmentObject private var accessibility: AccessibilityStatus
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
@@ -242,7 +243,19 @@ private struct MenuBarSection: View {
             }
             .toggleStyle(.checkbox)
 
-            if prefs.tuckIcons {
+            if prefs.tuckIcons, !accessibility.isTrusted {
+                HStack(spacing: DS.Space.s) {
+                    Text("Allow Accessibility to tuck icons.")
+                        .font(DS.Font.caption)
+                        .foregroundStyle(DS.Ink.secondary)
+                    Spacer(minLength: 0)
+                    Button("Allow") { MenuBarAX.requestTrust() }
+                        .controlSize(.small)
+                }
+                .transition(.opacity)
+            }
+
+            if prefs.tuckIcons, accessibility.isTrusted {
                 Toggle(isOn: $prefs.unfoldOnHover) {
                     Text("Unfold on hover").font(DS.Font.body)
                 }
@@ -252,7 +265,7 @@ private struct MenuBarSection: View {
 
                 if !prefs.tuckHintDismissed {
                     HStack(alignment: .top, spacing: DS.Space.s) {
-                        Text("Everything to the left of the eye is tucked away. Hold ⌘ and drag an icon to the right of the eye to keep it always visible. If one stays out when folded, unfold and ⌘-drag it a little further left.")
+                        Text("Click the eye to open it, then hold ⌘ and drag icons to its left. Close the eye and they're tucked away inside it.")
                             .font(DS.Font.caption)
                             .foregroundStyle(DS.Ink.secondary)
                             .fixedSize(horizontal: false, vertical: true)

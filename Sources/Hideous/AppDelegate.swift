@@ -18,11 +18,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         mode = CleanMode(prefs: .shared)
 
-        // 0.2.0 had a separate divider item; forget where it was.
-        for key in ["NSStatusItem Preferred Position HideousDivider", "NSStatusItem Visible HideousDivider"] {
-            UserDefaults.standard.removeObject(forKey: key)
+        // 0.2.x had a divider and a spacer item; forget where they were.
+        for name in ["HideousDivider", "HideousSpacer"] {
+            UserDefaults.standard.removeObject(forKey: "NSStatusItem Preferred Position \(name)")
+            UserDefaults.standard.removeObject(forKey: "NSStatusItem Visible \(name)")
         }
-        MenuBarTucker.placeEyeOnFirstRun()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.autosaveName = MenuBarTucker.eyeName
         if let button = statusItem.button {
@@ -37,22 +37,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             rootView: PopoverView()
                 .environmentObject(mode)
                 .environmentObject(Preferences.shared)
+                .environmentObject(AccessibilityStatus.shared)
         )
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         popover.behavior = .transient
         popover.animates = true
 
-        // The eye itself tucks away every icon to its left. Icons start tucked away.
+        // Icons dragged to the eye's left are tucked away inside it. Needs Accessibility.
         tucker = MenuBarTucker(eye: statusItem, prefs: .shared)
         tucker.setGlyph(EyeIcon.image(openness: 0, live: false))
         tucker.onUnfoldChange = { [weak self] _ in self?.updateEye() }
         tucker.setEnabled(Preferences.shared.tuckIcons)
+        // Tucking needs Accessibility: let macOS ask for it, once per launch.
+        if Preferences.shared.tuckIcons { MenuBarAX.promptIfNeeded() }
 
         Preferences.shared.$tuckIcons
-            .removeDuplicates()
+            .combineLatest(AccessibilityStatus.shared.$isTrusted)
             .dropFirst()
-            .sink { [weak self] on in
+            .sink { [weak self] on, _ in
                 MainActor.assumeIsolated { self?.tucker.setEnabled(on) }
             }
             .store(in: &cancellables)
@@ -108,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateEye() {
         let live = mode.isActive
         let target = live ? DS.EyeOpenness.live
-            : (tucker?.isUnfolded == true ? DS.EyeOpenness.unfolded : DS.EyeOpenness.folded)
+            : (tucker?.isEnabled == true && tucker?.isUnfolded == true ? DS.EyeOpenness.unfolded : DS.EyeOpenness.folded)
         blink(to: target, live: live)
     }
 

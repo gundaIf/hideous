@@ -20,8 +20,15 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Hideous"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 
-# Ad-hoc signature so macOS will run it locally.
-codesign --force --deep --sign - "$APP"
+# Sign with the local identity from scripts/make-signing-cert.sh when it exists, so
+# macOS keeps Accessibility permission across rebuilds. Otherwise sign ad hoc, which
+# still runs locally but makes macOS ask for permissions again after each build.
+IDENTITY="Hideous Local Signing"
+if security find-identity 2>/dev/null | grep -q "$IDENTITY"; then
+    codesign --force --deep --sign "$IDENTITY" "$APP"
+else
+    codesign --force --deep --sign - "$APP"
+fi
 
 echo "Built $APP"
 echo "Run it with: open \"$APP\""

@@ -45,12 +45,15 @@ enum DS {
         static let eyeHitWidth: CGFloat = 28
         /// Keeps the glyph off the item's very right edge when it's drawn into a wide item.
         static let eyeEdgeInset: CGFloat = 8
-        /// Folded, the eye's item stops this far short of the status area's left edge.
-        static let foldedInset: CGFloat = 4
-        /// Precision of the search for the widest folded width macOS accepts.
+        /// The open eye with its drop line, while tucking is on.
+        static let eyeOpenWidth: CGFloat = 40
+        /// Folded, the eye stops this far short of the end of the app's menus, which
+        /// leaves room for macOS's « and a clear gap.
+        static let menuClearance: CGFloat = 72
+        /// The most of the screen's width one menu bar item may take.
+        static let maxScreenShare: CGFloat = 0.48
+        /// How much smaller to try after macOS refuses a width.
         static let foldStep: CGFloat = 8
-        /// The invisible spacer's width while unfolded: there, but taking no room to speak of.
-        static let spacerRest: CGFloat = 1
     }
 
     /// Type is always SF Pro at system sizes. No custom fonts, no all caps.
@@ -81,6 +84,14 @@ enum DS {
         static let tint = Color.black.opacity(0.28)
         /// Glyph and label on the glass.
         static let ink = Color.white.opacity(0.85)
+    }
+
+    /// The faint line on the open eye's left: drop icons there to tuck them away.
+    enum DropLine {
+        static let width: CGFloat = 1.5
+        static let height: CGFloat = 14
+        /// Template alpha, so the menu bar draws it as quiet secondary ink.
+        static let opacity: CGFloat = 0.45
     }
 
     /// The eye's openness for each state: closed while folded, half open while
@@ -125,6 +136,8 @@ enum DS {
         static let autoFold: TimeInterval = 6
         /// How long to wait for the menu bar to lay out a resized item before measuring it.
         static let layoutSettle: TimeInterval = 0.3
+        /// How often to check whether Accessibility permission has been granted.
+        static let permissionPoll: TimeInterval = 2
     }
 }
 

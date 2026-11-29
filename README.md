@@ -4,17 +4,15 @@ A quiet macOS menu bar app that hides everything you don't want seen the moment 
 
 ## Tuck menu bar icons inside the eye
 
-Hideous keeps your menu bar down to one eye. Everything to the left of the eye is tucked away.
+1. **Click** the eye. It opens halfway, with a faint drop line on its left.
+2. Hold **⌘** and drag the icons you want hidden to the eye's left, onto the drop line.
+3. **Click** the eye again. It closes, and those icons are tucked away inside it.
 
-- **Click** the eye to unfold the tucked icons. The eye opens halfway. Click again to fold them, or just wait: they fold away after 6 seconds unless your pointer is over the menu bar.
-- To keep an icon always visible, unfold, hold ⌘ and drag it to the right of the eye.
-- If an icon stays visible while folded, unfold and ⌘-drag it a little further left.
-- With **Unfold on hover** on (the default), resting the pointer on the eye unfolds the icons too.
-- Icons always stay folded while Clean Mode is on. Turn tucking off in the popover to show every icon.
+Icons to the right of the eye always stay visible. The eye folds by itself 6 seconds after you open it, unless your pointer is over the menu bar. With **Unfold on hover** on (the default), resting the pointer on the eye opens it too. Icons always stay folded while Clean Mode is on, and you can turn tucking off in the popover.
 
-macOS shows its own « at the left of the status area while icons are hidden.
+Tucking needs **Accessibility** permission (see One-time setup). macOS shows its own « at the left of the status area while icons are hidden.
 
-How it works: while folded, the eye's menu bar item grows leftward, with the glyph pinned to its right end, until it fills the status area. Icons to its left have no room, so macOS takes them off the menu bar. macOS won't lay out an item wider than the room available (or wider than about half the screen), so Hideous measures the widest size it accepts each time it folds and whenever another app comes to the front. A second, invisible item just left of the eye takes whatever room the eye can't. No private APIs.
+How it works: folded, the eye's menu bar item stretches leftward, with the glyph pinned to its right end, until icons to its left have no room and macOS moves them behind its «. macOS can also make room by squeezing the frontmost app's menus, so Hideous never guesses. It reads exactly where the app's menus end through Accessibility, stops 72 pt short of that, and reads the menus again after every fold. If any menu moved or shrank, it unfolds at once. No private APIs.
 
 ## Clean Mode
 
@@ -49,6 +47,8 @@ scripts/build-app.sh          # builds build/Hideous.app
 open build/Hideous.app
 ```
 
+To keep permissions across rebuilds, run `scripts/make-signing-cert.sh` once. It creates a self-signed "Hideous Local Signing" identity in your login keychain, and `build-app.sh` signs with it from then on. Without it, builds are signed ad hoc and macOS asks for permissions again after each one.
+
 To work in Xcode, open `Package.swift`. For permission prompts to behave, run the built app rather than the bare executable.
 
 ## Controls
@@ -64,6 +64,7 @@ To work in Xcode, open `Package.swift`. For permission prompts to behave, run th
 | Noticing when you share | Screen Recording permission, so Hideous can read window titles such as "is sharing your screen". The popover has an Allow button. |
 | Silencing notifications | Two shortcuts in the Shortcuts app named **Hideous On** and **Hideous Off**. Each one uses "Set Focus" to turn Do Not Disturb, or any Focus you like, on or off. |
 | Hiding the Dock | Permission to control System Events. macOS asks the first time. |
+| Tucking menu bar icons | Accessibility permission, so Hideous can see where the app's menus are. The popover has an Allow button, or add Hideous in System Settings › Privacy & Security › Accessibility. |
 
 The build is ad hoc signed, so macOS may ask for these permissions again after each rebuild.
 
@@ -87,7 +88,8 @@ These are heuristics, so if your app isn't caught, use the hotkey. See `Sources/
 | `DesktopCover.swift` | Covers the desktop icons on every screen |
 | `WindowShield.swift` | Covers or hides private apps |
 | `SystemControls.swift` | Controls Dock auto-hide and Focus through Shortcuts |
-| `MenuBarTucker.swift` | Makes the eye tuck the other menu bar icons away |
+| `MenuBarTucker.swift` | Tucks menu bar icons away inside the eye |
+| `MenuBarAX.swift` | Reads the app's menus through Accessibility, for safe tucking |
 | `EyeIcon.swift` | Draws the eye for the menu bar and SwiftUI |
 | `PopoverView.swift` | The popover UI |
 | `DesignSystem.swift` | Design tokens (see `DESIGN.md`) |
