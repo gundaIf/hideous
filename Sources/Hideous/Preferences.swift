@@ -29,6 +29,9 @@ final class Preferences: ObservableObject {
     @Published var desktopStyle: DesktopStyle { didSet { defaults.set(desktopStyle.rawValue, forKey: Key.desktopStyle) } }
     @Published var shieldStyle: ShieldStyle { didSet { defaults.set(shieldStyle.rawValue, forKey: Key.shieldStyle) } }
     @Published var privateApps: [String] { didSet { defaults.set(privateApps, forKey: Key.privateApps) } }
+    @Published var tuckIcons: Bool { didSet { defaults.set(tuckIcons, forKey: Key.tuckIcons) } }
+    @Published var unfoldOnHover: Bool { didSet { defaults.set(unfoldOnHover, forKey: Key.unfoldOnHover) } }
+    @Published var tuckHintDismissed: Bool { didSet { defaults.set(tuckHintDismissed, forKey: Key.tuckHintDismissed) } }
 
     private enum Key {
         static let hideDesktop = "hideDesktop"
@@ -39,6 +42,9 @@ final class Preferences: ObservableObject {
         static let desktopStyle = "desktopStyle"
         static let shieldStyle = "shieldStyle"
         static let privateApps = "privateApps"
+        static let tuckIcons = "tuckIcons"
+        static let unfoldOnHover = "unfoldOnHover"
+        static let tuckHintDismissed = "tuckHintDismissed"
     }
 
     /// Apps that are usually private, kept only if they're installed.
@@ -64,6 +70,9 @@ final class Preferences: ObservableObject {
             Key.desktopStyle: DesktopStyle.wallpaper.rawValue,
             Key.shieldStyle: ShieldStyle.blur.rawValue,
             Key.privateApps: installed,
+            Key.tuckIcons: true,
+            Key.unfoldOnHover: true,
+            Key.tuckHintDismissed: false,
         ])
         hideDesktop = defaults.bool(forKey: Key.hideDesktop)
         silenceNotifications = defaults.bool(forKey: Key.silenceNotifications)
@@ -73,6 +82,9 @@ final class Preferences: ObservableObject {
         desktopStyle = DesktopStyle(rawValue: defaults.string(forKey: Key.desktopStyle) ?? "") ?? .wallpaper
         shieldStyle = ShieldStyle(rawValue: defaults.string(forKey: Key.shieldStyle) ?? "") ?? .blur
         privateApps = defaults.stringArray(forKey: Key.privateApps) ?? installed
+        tuckIcons = defaults.bool(forKey: Key.tuckIcons)
+        unfoldOnHover = defaults.bool(forKey: Key.unfoldOnHover)
+        tuckHintDismissed = defaults.bool(forKey: Key.tuckHintDismissed)
     }
 }
 

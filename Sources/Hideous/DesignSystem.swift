@@ -41,6 +41,13 @@ enum DS {
         static let shieldPicker: CGFloat = 110
         /// App icons in the private apps list.
         static let appIcon: CGFloat = 18
+        /// The divider while unfolded: just wide enough for its chevron.
+        static let dividerWidth: CGFloat = 12
+        static let dividerGlyph = CGSize(width: 6, height: 10)
+        /// While folded the divider is wider than any screen: the widest screen
+        /// plus this overflow, and never less than the minimum.
+        static let foldedOverflow: CGFloat = 200
+        static let foldedMinimum: CGFloat = 500
     }
 
     /// Type is always SF Pro at system sizes. No custom fonts, no all caps.
@@ -73,6 +80,20 @@ enum DS {
         static let ink = Color.white.opacity(0.85)
     }
 
+    /// The divider's chevron is a template drawn at partial alpha, so the menu
+    /// bar renders it as secondary ink.
+    enum Divider {
+        static let inkOpacity: CGFloat = 0.55
+    }
+
+    /// The eye's openness for each state: closed while folded, half open while
+    /// the tucked icons are showing, fully open (and coral) in Clean Mode.
+    enum EyeOpenness {
+        static let folded: CGFloat = 0
+        static let unfolded: CGFloat = 0.5
+        static let live: CGFloat = 1
+    }
+
     /// The eye's soft glow while live.
     enum Glow {
         static let opacity: Double = 0.45
@@ -102,6 +123,9 @@ enum DS {
         static let fade: TimeInterval = 0.25
         /// Duration for the menu bar eye opening or closing.
         static let eyeBlink: TimeInterval = 0.28
+        /// Unfolded icons fold away again after this long, unless the pointer
+        /// is over the menu bar.
+        static let autoFold: TimeInterval = 6
     }
 }
 

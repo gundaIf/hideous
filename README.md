@@ -2,6 +2,18 @@
 
 A quiet macOS menu bar app that hides everything you don't want seen the moment someone can see your screen.
 
+## Tuck menu bar icons inside the eye
+
+Hideous keeps your menu bar down to one eye. A thin divider sits just left of the eye, and every icon to the left of it is tucked away.
+
+1. Click the eye. The tucked icons unfold, the eye opens halfway and a small ‹ divider appears.
+2. Hold ⌘ and drag any icon to the left of the divider.
+3. Click the eye again, or just wait. The icons fold away after 6 seconds unless your pointer is over the menu bar.
+
+With **Unfold on hover** on (the default), resting the pointer on the eye unfolds the icons too. Turn tucking off in the popover to remove the divider and show every icon. Icons always stay folded while Clean Mode is on.
+
+## Clean Mode
+
 Hideous notices when you start sharing your screen, recording it or mirroring a display. It then switches on **Clean Mode**:
 
 - **Desktop:** icons disappear behind your wallpaper, or behind a calm gradient
@@ -11,12 +23,20 @@ Hideous notices when you start sharing your screen, recording it or mirroring a 
 
 When sharing stops, everything goes back exactly as it was. If Hideous quits unexpectedly, the next launch restores everything.
 
-The menu bar eye is closed while you're private, and opens in coral while you're live.
+The menu bar eye is closed while your icons are tucked away, half open while they're showing, and fully open in coral while you're live.
 
 ## Requirements
 
 - macOS 14 or later
 - Xcode 15 or later, or the Xcode Command Line Tools
+
+## Install a release
+
+Download the zip from the Releases page, unzip it and drag Hideous.app to Applications. The app isn't notarized by Apple yet, so the first time you open it macOS says "Hideous" Not Opened. Click Done, then open System Settings > Privacy & Security, scroll down to the line about Hideous and click Open Anyway. Or run this in Terminal before opening it:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Hideous.app
+```
 
 ## Build and run
 
@@ -29,9 +49,9 @@ To work in Xcode, open `Package.swift`. For permission prompts to behave, run th
 
 ## Controls
 
-- **Click** the eye to open the popover.
-- **Option-click** or **right-click** the eye to toggle Clean Mode.
-- Press **⌃⌥⌘H** anywhere to toggle Clean Mode.
+- **Click** the eye to unfold or fold the tucked icons. (With tucking turned off, a click opens the popover.)
+- **Right-click** or **Option-click** the eye to open the popover.
+- Press **⌃⌥⌘H** anywhere, or use the switch in the popover, to toggle Clean Mode.
 
 ## One-time setup
 
@@ -63,6 +83,7 @@ These are heuristics, so if your app isn't caught, use the hotkey. See `Sources/
 | `DesktopCover.swift` | Covers the desktop icons on every screen |
 | `WindowShield.swift` | Covers or hides private apps |
 | `SystemControls.swift` | Controls Dock auto-hide and Focus through Shortcuts |
+| `MenuBarTucker.swift` | The divider that tucks menu bar icons away inside the eye |
 | `EyeIcon.swift` | Draws the eye for the menu bar and SwiftUI |
 | `PopoverView.swift` | The popover UI |
 | `DesignSystem.swift` | Design tokens (see `DESIGN.md`) |

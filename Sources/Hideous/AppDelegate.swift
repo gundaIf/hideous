@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let popover = NSPopover()
     private var mode: CleanMode!
     private var hotKey: HotKey?
+    private var tucker: MenuBarTucker!
     private var cancellables = Set<AnyCancellable>()
 
     private var openness: CGFloat = 0
@@ -17,7 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         mode = CleanMode(prefs: .shared)
 
+        MenuBarTucker.placeAtRightEndOnFirstRun()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.autosaveName = MenuBarTucker.eyeName
         if let button = statusItem.button {
             button.image = EyeIcon.image(openness: 0, live: false)
             button.setAccessibilityLabel("Hideous")
@@ -36,10 +39,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.behavior = .transient
         popover.animates = true
 
+        // The divider is created after the eye, so it lands just to the eye's left.
+        // Icons start tucked away.
+        tucker = MenuBarTucker(eye: statusItem, prefs: .shared)
+        tucker.onUnfoldChange = { [weak self] _ in self?.updateEye() }
+        tucker.setEnabled(Preferences.shared.tuckIcons)
+
+        Preferences.shared.$tuckIcons
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] on in
+                MainActor.assumeIsolated { self?.tucker.setEnabled(on) }
+            }
+            .store(in: &cancellables)
+
         mode.$isActive
             .removeDuplicates()
             .sink { [weak self] isActive in
-                MainActor.assumeIsolated { self?.blink(open: isActive) }
+                MainActor.assumeIsolated {
+                    self?.tucker.setLocked(isActive)
+                    self?.updateEye()
+                }
             }
             .store(in: &cancellables)
 
@@ -56,11 +76,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mode.deactivate()
     }
 
-    /// Click opens the popover. Option-click or right-click toggles Clean Mode directly.
+    /// Click folds or unfolds the tucked icons. Option-click or right-click opens the
+    /// popover (a plain click does too when tucking is off).
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
         let event = NSApp.currentEvent
-        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.option) == true {
-            mode.toggle()
+        let wantsPopover = event?.type == .rightMouseUp || event?.modifierFlags.contains(.option) == true
+        if !wantsPopover, tucker.isEnabled, !mode.isActive {
+            if popover.isShown { popover.performClose(sender) }
+            tucker.toggle()
             return
         }
         if popover.isShown {
@@ -73,10 +96,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Animates the menu bar eye open (live) or closed (private).
-    private func blink(open: Bool) {
+    /// Closed while folded, half open while the tucked icons show, open and coral in Clean Mode.
+    private func updateEye() {
+        let live = mode.isActive
+        let target = live ? DS.EyeOpenness.live
+            : (tucker?.isUnfolded == true ? DS.EyeOpenness.unfolded : DS.EyeOpenness.folded)
+        blink(to: target, live: live)
+    }
+
+    /// Animates the menu bar eye to a new openness.
+    private func blink(to target: CGFloat, live: Bool) {
         let start = openness
-        let target: CGFloat = open ? 1 : 0
         let began = CACurrentMediaTime()
         let duration = DS.Motion.eyeBlink
 
@@ -87,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let p = min(1, (CACurrentMediaTime() - began) / duration)
                 let eased = p < 0.5 ? 2 * p * p : 1 - pow(-2 * p + 2, 2) / 2
                 self.openness = start + (target - start) * CGFloat(eased)
-                self.statusItem.button?.image = EyeIcon.image(openness: self.openness, live: open)
+                self.statusItem.button?.image = EyeIcon.image(openness: self.openness, live: live)
                 if p >= 1 { timer.invalidate() }
             }
         }

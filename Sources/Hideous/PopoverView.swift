@@ -13,6 +13,7 @@ struct PopoverView: View {
             if prefs.hideDesktop { desktopStyleRow }
             if prefs.shieldWindows { PrivateAppsSection() }
             Divider().overlay(DS.Ink.hairline)
+            MenuBarSection()
             detectionRow
             if let issue = mode.issue { IssueRow(text: issue) }
             footer
@@ -22,6 +23,8 @@ struct PopoverView: View {
         .animation(DS.Motion.standard, value: prefs.hideDesktop)
         .animation(DS.Motion.standard, value: prefs.shieldWindows)
         .animation(DS.Motion.standard, value: mode.issue)
+        .animation(DS.Motion.standard, value: prefs.tuckIcons)
+        .animation(DS.Motion.standard, value: prefs.tuckHintDismissed)
     }
 
     private var header: some View {
@@ -225,6 +228,51 @@ private struct AppRow: View {
                 .fill(hovering ? DS.Ink.fill : .clear)
         )
         .onHover { hovering in withAnimation(DS.Motion.quick) { self.hovering = hovering } }
+    }
+}
+
+/// Tucking other menu bar icons away inside the eye.
+private struct MenuBarSection: View {
+    @EnvironmentObject private var prefs: Preferences
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            Toggle(isOn: $prefs.tuckIcons) {
+                Text("Tuck menu bar icons inside the eye").font(DS.Font.body)
+            }
+            .toggleStyle(.checkbox)
+
+            if prefs.tuckIcons {
+                Toggle(isOn: $prefs.unfoldOnHover) {
+                    Text("Unfold on hover").font(DS.Font.body)
+                }
+                .toggleStyle(.checkbox)
+                .padding(.leading, DS.Space.l)
+                .transition(.opacity)
+
+                if !prefs.tuckHintDismissed {
+                    HStack(alignment: .top, spacing: DS.Space.s) {
+                        Text("Click the eye to show the divider, then hold ⌘ and drag icons to the left of it. They tuck away inside the eye.")
+                            .font(DS.Font.caption)
+                            .foregroundStyle(DS.Ink.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Button {
+                            prefs.tuckHintDismissed = true
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(DS.Font.dismissGlyph)
+                                .foregroundStyle(DS.Ink.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Dismiss hint")
+                    }
+                    .padding(DS.Space.s)
+                    .surface()
+                    .transition(.opacity)
+                }
+            }
+        }
     }
 }
 
