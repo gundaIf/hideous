@@ -252,7 +252,7 @@ private struct MenuBarSection: View {
 
                 if !prefs.tuckHintDismissed {
                     HStack(alignment: .top, spacing: DS.Space.s) {
-                        Text("Click the eye to show the divider, then hold ⌘ and drag icons to the left of it. They tuck away inside the eye.")
+                        Text("Everything to the left of the eye is tucked away. Hold ⌘ and drag an icon to the right of the eye to keep it always visible. If one stays out when folded, unfold and ⌘-drag it a little further left.")
                             .font(DS.Font.caption)
                             .foregroundStyle(DS.Ink.secondary)
                             .fixedSize(horizontal: false, vertical: true)

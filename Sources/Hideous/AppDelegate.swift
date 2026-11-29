@@ -18,7 +18,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         mode = CleanMode(prefs: .shared)
 
-        MenuBarTucker.placeAtRightEndOnFirstRun()
+        // 0.2.0 had a separate divider item; forget where it was.
+        for key in ["NSStatusItem Preferred Position HideousDivider", "NSStatusItem Visible HideousDivider"] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        MenuBarTucker.placeEyeOnFirstRun()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.autosaveName = MenuBarTucker.eyeName
         if let button = statusItem.button {
@@ -39,9 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.behavior = .transient
         popover.animates = true
 
-        // The divider is created after the eye, so it lands just to the eye's left.
-        // Icons start tucked away.
+        // The eye itself tucks away every icon to its left. Icons start tucked away.
         tucker = MenuBarTucker(eye: statusItem, prefs: .shared)
+        tucker.setGlyph(EyeIcon.image(openness: 0, live: false))
         tucker.onUnfoldChange = { [weak self] _ in self?.updateEye() }
         tucker.setEnabled(Preferences.shared.tuckIcons)
 
@@ -81,6 +85,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
         let event = NSApp.currentEvent
         let wantsPopover = event?.type == .rightMouseUp || event?.modifierFlags.contains(.option) == true
+        // While folded the eye's item is wide; only clicks on the glyph count.
+        if let event, !tucker.isOnGlyph(sender.convert(event.locationInWindow, from: nil)) { return }
         if !wantsPopover, tucker.isEnabled, !mode.isActive {
             if popover.isShown { popover.performClose(sender) }
             tucker.toggle()
@@ -90,7 +96,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             popover.performClose(sender)
         } else {
             mode.refreshPermission()
-            popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+            let glyphRect = NSRect(x: sender.bounds.maxX - DS.Size.eyeHitWidth, y: sender.bounds.minY,
+                                   width: DS.Size.eyeHitWidth, height: sender.bounds.height)
+            popover.show(relativeTo: glyphRect, of: sender, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
             NSApp.activate()
         }
@@ -117,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let p = min(1, (CACurrentMediaTime() - began) / duration)
                 let eased = p < 0.5 ? 2 * p * p : 1 - pow(-2 * p + 2, 2) / 2
                 self.openness = start + (target - start) * CGFloat(eased)
-                self.statusItem.button?.image = EyeIcon.image(openness: self.openness, live: live)
+                self.tucker.setGlyph(EyeIcon.image(openness: self.openness, live: live))
                 if p >= 1 { timer.invalidate() }
             }
         }

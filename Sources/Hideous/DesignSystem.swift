@@ -41,13 +41,16 @@ enum DS {
         static let shieldPicker: CGFloat = 110
         /// App icons in the private apps list.
         static let appIcon: CGFloat = 18
-        /// The divider while unfolded: just wide enough for its chevron.
-        static let dividerWidth: CGFloat = 12
-        static let dividerGlyph = CGSize(width: 6, height: 10)
-        /// While folded the divider is wider than any screen: the widest screen
-        /// plus this overflow, and never less than the minimum.
-        static let foldedOverflow: CGFloat = 200
-        static let foldedMinimum: CGFloat = 500
+        /// The part of the eye's item that answers clicks and hover, at its right end.
+        static let eyeHitWidth: CGFloat = 28
+        /// Keeps the glyph off the item's very right edge when it's drawn into a wide item.
+        static let eyeEdgeInset: CGFloat = 8
+        /// Folded, the eye's item stops this far short of the status area's left edge.
+        static let foldedInset: CGFloat = 4
+        /// Precision of the search for the widest folded width macOS accepts.
+        static let foldStep: CGFloat = 8
+        /// The invisible spacer's width while unfolded: there, but taking no room to speak of.
+        static let spacerRest: CGFloat = 1
     }
 
     /// Type is always SF Pro at system sizes. No custom fonts, no all caps.
@@ -78,12 +81,6 @@ enum DS {
         static let tint = Color.black.opacity(0.28)
         /// Glyph and label on the glass.
         static let ink = Color.white.opacity(0.85)
-    }
-
-    /// The divider's chevron is a template drawn at partial alpha, so the menu
-    /// bar renders it as secondary ink.
-    enum Divider {
-        static let inkOpacity: CGFloat = 0.55
     }
 
     /// The eye's openness for each state: closed while folded, half open while
@@ -126,6 +123,8 @@ enum DS {
         /// Unfolded icons fold away again after this long, unless the pointer
         /// is over the menu bar.
         static let autoFold: TimeInterval = 6
+        /// How long to wait for the menu bar to lay out a resized item before measuring it.
+        static let layoutSettle: TimeInterval = 0.3
     }
 }
 

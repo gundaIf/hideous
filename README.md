@@ -4,13 +4,17 @@ A quiet macOS menu bar app that hides everything you don't want seen the moment 
 
 ## Tuck menu bar icons inside the eye
 
-Hideous keeps your menu bar down to one eye. A thin divider sits just left of the eye, and every icon to the left of it is tucked away.
+Hideous keeps your menu bar down to one eye. Everything to the left of the eye is tucked away.
 
-1. Click the eye. The tucked icons unfold, the eye opens halfway and a small ‹ divider appears.
-2. Hold ⌘ and drag any icon to the left of the divider.
-3. Click the eye again, or just wait. The icons fold away after 6 seconds unless your pointer is over the menu bar.
+- **Click** the eye to unfold the tucked icons. The eye opens halfway. Click again to fold them, or just wait: they fold away after 6 seconds unless your pointer is over the menu bar.
+- To keep an icon always visible, unfold, hold ⌘ and drag it to the right of the eye.
+- If an icon stays visible while folded, unfold and ⌘-drag it a little further left.
+- With **Unfold on hover** on (the default), resting the pointer on the eye unfolds the icons too.
+- Icons always stay folded while Clean Mode is on. Turn tucking off in the popover to show every icon.
 
-With **Unfold on hover** on (the default), resting the pointer on the eye unfolds the icons too. Turn tucking off in the popover to remove the divider and show every icon. Icons always stay folded while Clean Mode is on.
+macOS shows its own « at the left of the status area while icons are hidden.
+
+How it works: while folded, the eye's menu bar item grows leftward, with the glyph pinned to its right end, until it fills the status area. Icons to its left have no room, so macOS takes them off the menu bar. macOS won't lay out an item wider than the room available (or wider than about half the screen), so Hideous measures the widest size it accepts each time it folds and whenever another app comes to the front. A second, invisible item just left of the eye takes whatever room the eye can't. No private APIs.
 
 ## Clean Mode
 
@@ -83,7 +87,7 @@ These are heuristics, so if your app isn't caught, use the hotkey. See `Sources/
 | `DesktopCover.swift` | Covers the desktop icons on every screen |
 | `WindowShield.swift` | Covers or hides private apps |
 | `SystemControls.swift` | Controls Dock auto-hide and Focus through Shortcuts |
-| `MenuBarTucker.swift` | The divider that tucks menu bar icons away inside the eye |
+| `MenuBarTucker.swift` | Makes the eye tuck the other menu bar icons away |
 | `EyeIcon.swift` | Draws the eye for the menu bar and SwiftUI |
 | `PopoverView.swift` | The popover UI |
 | `DesignSystem.swift` | Design tokens (see `DESIGN.md`) |

@@ -17,15 +17,14 @@
 | --- | --- |
 | Space (4 pt grid) | xxs 2, xs 4, s 8, m 12, l 16, xl 24 |
 | Radius (continuous corners) | control 6, tile 12, shield 12 |
-| Size | popover 320, tile icon 28, header eye 40, desktop picker 150, shield picker 110, app icon 18, divider 12 wide with a 6 × 10 chevron; folded divider is the widest screen + 200 (at least 500) |
+| Size | popover 320, tile icon 28, header eye 40, desktop picker 150, shield picker 110, app icon 18, eye hit width 28, glyph inset 8 from the item's right edge, folded inset 4, fold search step 8, spacer rest 1 |
 | Type (SF Pro) | label 12 medium, body 12, caption 11, symbol 13 medium, shield symbol 24 medium, dismiss glyph 9 bold |
 | Color | primary and secondary ink, fill 5%, strong fill 9%, hairline 8%, warning orange, live coral (eye only) |
 | Materials | the popover's own material; shields use `hudWindow` behind-window blur with a 28% black tint and 85% white ink |
 | Eye openness | folded 0, unfolded 0.5, live 1 |
 | Eye glow | coral at 45%, 6 pt radius, only while live |
-| Divider | template chevron at 55% alpha, so the menu bar draws it as secondary ink |
 | Calm cover | wallpaper's average color darkened to 22% (top left) and 34% (bottom right), a 6% white highlight at (0.3, 0.25) with a 900 pt radius; falls back to a fixed deep blue-grey gradient if the wallpaper can't be read |
-| Motion | quick 0.18 s ease-out (hover), standard spring 0.35 s (toggles, layout), eye spring 0.35 s, fade 0.25 s (covers and shields), blink 0.28 s (menu bar eye), auto-fold 6 s (tucked icons) |
+| Motion | quick 0.18 s ease-out (hover), standard spring 0.35 s (toggles, layout), eye spring 0.35 s, fade 0.25 s (covers and shields), blink 0.28 s (menu bar eye), auto-fold 6 s (tucked icons), layout settle 0.3 s (measuring a resized item) |
 
 ## The eye
 
@@ -36,13 +35,13 @@ The eye is the only custom glyph. It's drawn in code (`EyeGeometry`) in a 20 × 
 - **Open (live):** two lids and a pupil, in coral. Only Clean Mode opens the eye fully.
 - Opening and closing is a single animation where the lids part, the lashes retract and the pupil grows.
 
-## The divider
+## Tucking
 
-The divider is the second thing Hideous puts in the menu bar, and it should be the quietest thing there. It's a small left-pointing chevron drawn in the eye's style (1.5 pt round stroke, template), shown only while the icons are unfolded. While folded it has no glyph at all. It grows wider than the screen, which pushes everything to its left out of the menu bar.
+Hideous adds nothing to the menu bar except the eye. While folded, the eye's item stretches leftward across the status area with the glyph pinned to its right end. The stretch is empty, and only clicks and hover on the glyph itself (the right 28 pt) count. A second item, the spacer, is invisible: it has no glyph and no accessibility element, and it rests at 1 pt while unfolded.
 
 ## Layout
 
 - The popover is 320 pt wide with 16 pt padding.
 - Sections are spaced 16 pt apart, and tiles sit 8 pt apart.
-- The order from top to bottom is: header (eye, status line, switch; no title, and the switch carries the "Clean Mode" accessibility label), a 2 × 2 grid of scene tiles, the options for the tiles that are on, a hairline divider, the menu bar section (tuck toggle, unfold on hover, and a first-run hint until it's dismissed), detection, issues, then the footer.
+- The order from top to bottom is: header (eye, status line, switch; no title, and the switch carries the "Clean Mode" accessibility label), a 2 × 2 grid of scene tiles, the options for the tiles that are on, a hairline divider, the menu bar section (tuck toggle, unfold on hover, and a hint until it's dismissed), detection, issues, then the footer.
 - Tiles fill quietly on hover. The icon circle uses the system accent color when the tile is on.
