@@ -263,13 +263,6 @@ private struct MenuBarSection: View {
                 .padding(.leading, DS.Space.l)
                 .transition(.opacity)
 
-                if accessibility.tooManyTucked {
-                    Text("Some icons don't fit; move fewer left of the line.")
-                        .font(DS.Font.caption)
-                        .foregroundStyle(DS.Ink.secondary)
-                        .transition(.opacity)
-                }
-
                 if !prefs.tuckHintDismissed {
                     HStack(alignment: .top, spacing: DS.Space.s) {
                         Text("Click the eye to open it. Hold ⌘ and drag icons to the left of the faint line. Close the eye and they're tucked away inside it.")

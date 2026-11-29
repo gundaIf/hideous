@@ -75,6 +75,22 @@ enum MenuBarAX {
         return items
     }
 
+    /// True if some app's status item is drawn at `x` in the menu bar, where the front
+    /// app's menus should be: macOS shows overflowed icons there when its « is opened.
+    static func statusItemCoversMenus(at points: [CGFloat]) -> Bool {
+        guard isTrusted, let front = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return false }
+        let systemWide = AXUIElementCreateSystemWide()
+        let y = Float(NSStatusBar.system.thickness / 2)
+        for x in points {
+            var element: AXUIElement?
+            guard AXUIElementCopyElementAtPosition(systemWide, Float(x), y, &element) == .success, let element,
+                  let item = statusItem(element)
+            else { continue }
+            if item.pid != front { return true }
+        }
+        return false
+    }
+
     /// The menu bar item an element belongs to, if it's a status item.
     private static func statusItem(_ element: AXUIElement) -> StatusItem? {
         var current: AXUIElement? = element
@@ -141,8 +157,6 @@ final class AccessibilityStatus: ObservableObject {
     static let shared = AccessibilityStatus()
 
     @Published private(set) var isTrusted = MenuBarAX.isTrusted
-    /// More icons are left of the line than one menu bar item can cover.
-    @Published var tooManyTucked = false
     private var timer: Timer?
 
     private init() {

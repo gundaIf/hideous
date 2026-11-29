@@ -39,13 +39,13 @@ final class MenuBarTucker {
     private var appObserver: NSObjectProtocol?
     private var toggleObserver: NSObjectProtocol?
     private var testObserver: NSObjectProtocol?
+    private var scanObserver: NSObjectProtocol?
+    private var clickObserver: NSObjectProtocol?
     private var glyph: NSImage?
     /// Bumped on every fold or unfold, so a stale check never applies.
     private var generation = 0
     /// Each app's menus as they are with the menu bar uncrowded, by bundle ID.
     private var naturalMenus: [String: [MenuBarAX.Menu]] = [:]
-    /// The widest length macOS has refused, so it's never asked for again.
-    private var refusedLength: CGFloat = .greatestFiniteMagnitude
 
     /// True while Clean Mode is on: the icons stay folded until it ends.
     private var locked = false
@@ -80,6 +80,31 @@ final class MenuBarTucker {
         // Test only: post "app.hideous.testPlaceDivider" with the object "N" to drag the
         // line (Hideous's own item, nobody else's) to just after the Nth icon. "all" puts it
         // just left of the eye.
+        scanObserver = DistributedNotificationCenter.default().addObserver(
+            forName: .init("app.hideous.testScan"), object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                for item in MenuBarAX.statusItems(from: 0) {
+                    let owner = NSRunningApplication(processIdentifier: item.pid)?.localizedName ?? "pid \(item.pid)"
+                    HideousLog.write("scan: \(owner) x=\(Int(item.frame.minX)) w=\(Int(item.frame.width))")
+                }
+            }
+        }
+        clickObserver = DistributedNotificationCenter.default().addObserver(
+            forName: .init("app.hideous.testClick"), object: nil, queue: .main
+        ) { note in
+            let x = CGFloat(Double(note.object as? String ?? "") ?? 0)
+            let point = CGPoint(x: x, y: NSStatusBar.system.thickness / 2)
+            let original = CGEvent(source: nil)?.location ?? point
+            let source = CGEventSource(stateID: .hidSystemState)
+            for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+                CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?
+                    .post(tap: .cghidEventTap)
+                usleep(60_000)
+            }
+            CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: original, mouseButton: .left)?
+                .post(tap: .cghidEventTap)
+        }
         testObserver = DistributedNotificationCenter.default().addObserver(
             forName: .init("app.hideous.testPlaceDivider"), object: nil, queue: .main
         ) { [weak self] note in
@@ -143,6 +168,9 @@ final class MenuBarTucker {
 
     func unfold(scheduling: Bool = true) {
         guard !(locked && isEnabled) else { return }
+        menuWatch?.invalidate()
+        menuWatch = nil
+        shield.hide()
         generation += 1
         cancelFold()
         setUnfolded(true)
@@ -200,6 +228,9 @@ final class MenuBarTucker {
         var hasTucked: Bool
         /// Any icons between the line and the eye, which must stay packed against it.
         var hasBetween: Bool
+        /// The left edge of the first item that stays visible right of the line. macOS
+        /// draws its « just left of it.
+        var firstVisibleX: CGFloat
     }
 
     private var layout: Layout?
@@ -213,9 +244,10 @@ final class MenuBarTucker {
             .filter { $0.pid != ownPID }
         let tucked = others.contains { $0.frame.maxX <= dividerFrame.minX + 1 && $0.frame.minX > menusEndGuess }
         let between = others.contains { $0.frame.minX >= dividerFrame.maxX - 1 && $0.frame.maxX <= eyeFrame.minX + 1 }
+        let firstVisible = others.first { $0.frame.minX >= dividerFrame.maxX - 1 }?.frame.minX ?? eyeFrame.minX
         layout = Layout(dividerRight: dividerFrame.maxX, eyeRight: eyeFrame.maxX,
                         eyeLength: eyeFrame.width - DS.Size.itemPadding,
-                        hasTucked: tucked, hasBetween: between)
+                        hasTucked: tucked, hasBetween: between, firstVisibleX: min(firstVisible, eyeFrame.minX))
     }
 
     /// Where the frontmost app's menus end, as far as is known.
@@ -251,93 +283,72 @@ final class MenuBarTucker {
         return frame.maxY > screen.frame.maxY - NSStatusBar.system.thickness - 1 && frame.width > 0
     }
 
-    /// Stretches the divider across the free room up to a clear margin short of the app's
-    /// menus. macOS caps one item at about half the screen; if more room is free, the eye
-    /// stretches by the difference. Everything is set at once, then checked.
+    /// Makes the line just too long to fit between the app's menus and the icons to its
+    /// right. macOS then moves the line and every icon to its left into its overflow, and
+    /// draws its « right beside the visible icons, so nothing is left on the app's side
+    /// of the bar and the visible icons stay packed against the eye.
     private func apply(layout: Layout, menusEnd: CGFloat, baseline: [MenuBarAX.Menu], current: Int, retrying: Bool) {
-        let screenWidth = eye.button?.window?.screen?.frame.width ?? NSScreen.main?.frame.width ?? 0
-        let cap = min(screenWidth * DS.Size.maxScreenShare, refusedLength - DS.Size.foldStep)
         // Nothing left of the line: the eye just closes.
         guard layout.hasTucked else {
-            setTooMany(false)
             renderDivider(open: false)
             return
         }
-        let needed = layout.dividerRight - menusEnd - DS.Size.menuClearance - DS.Size.itemPadding
-        guard needed > DS.Size.dividerOpen else { return }
-        let dividerLength = min(needed, cap)
-        // The eye may stretch only when no icons sit between it and the line; otherwise
-        // its empty stretch would leave a hole beside them. Then a tucked icon or two may
-        // stay visible instead, and the popover says so.
-        let extra = layout.hasBetween ? 0 : needed - dividerLength
-        if layout.hasBetween, needed > dividerLength {
-            HideousLog.write("more icons are left of the line than fit in one item; some stay visible")
-            setTooMany(true)
-        } else {
-            setTooMany(false)
-        }
-        let eyeLength = min(layout.eyeLength + extra, cap)
+        let screenWidth = eye.button?.window?.screen?.frame.width ?? NSScreen.main?.frame.width ?? 0
+        let length = min(layout.dividerRight - menusEnd + DS.Size.overflowMargin, screenWidth)
         renderDivider(open: false)
-        divider?.length = dividerLength
-        setLength(extra > 0 ? eyeLength : NSStatusItem.squareLength)
+        divider?.length = length
+        setLength(NSStatusItem.squareLength)
         DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
             guard let self, self.generation == current else { return }
-            self.check(baseline: baseline, layout: layout,
-                       dividerLength: dividerLength, eyeLength: extra > 0 ? eyeLength : nil, retrying: retrying)
+            self.check(baseline: baseline)
         }
     }
 
-    /// Undoes the fold if macOS refused a width or the app's menus moved or shrank.
-    private func check(baseline: [MenuBarAX.Menu], layout: Layout, dividerLength: CGFloat, eyeLength: CGFloat?,
-                       retrying: Bool, settled: Bool = false) {
-        let eyeGrowth = (eyeLength ?? layout.eyeLength) - layout.eyeLength
-        var eyeOK = true
-        if let eyeLength {
-            if let frame = eye.button?.window?.frame {
-                eyeOK = abs(frame.maxX - layout.eyeRight) <= 2 && frame.width >= eyeLength
-            } else {
-                eyeOK = false
-            }
-        }
-        var dividerOK = false
-        if let frame = divider?.button?.window?.frame {
-            dividerOK = abs(frame.maxX - (layout.dividerRight - eyeGrowth)) <= 2 && frame.width >= dividerLength
-        }
-        if !eyeOK || !dividerOK, !settled {
-            // Bigger resizes can take a moment longer to lay out: look once more before
-            // opening anything.
-            let current = generation
-            DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
-                guard let self, self.generation == current else { return }
-                self.check(baseline: baseline, layout: layout, dividerLength: dividerLength,
-                           eyeLength: eyeLength, retrying: retrying, settled: true)
-            }
-            return
-        }
-        if !eyeOK || !dividerOK {
-            // Usually the icons moved since the last look: open, look again, and retry.
-            // Only if that fails too did macOS refuse the width; then remember the limit.
-            let refused = max(dividerLength, eyeLength ?? 0)
-            unfold(scheduling: false)
-            if retrying {
-                HideousLog.write("macOS refused a \(Int(refused)) pt item; trying smaller")
-                guard refused < refusedLength else { return }
-                refusedLength = refused
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
-                guard let self, self.isUnfolded else { return }
-                self.fold(retrying: true)
-            }
-            return
-        }
-        guard let now = MenuBarAX.frontmostMenus(),
-              now.count == baseline.count,
-              zip(now, baseline).allSatisfy({ $0.matches($1) })
-        else {
+    /// Undoes the fold if the app's menus moved or shrank.
+    private func check(baseline: [MenuBarAX.Menu]) {
+        guard menusMatch(baseline) else {
             HideousLog.write("tucking moved the app's menus; unfolded to put them back")
             unfold(scheduling: false)
             onUnsafeFold?()
             return
+        }
+        foldedMenus = baseline
+        foldedApp = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if let layout { shield.show(leftOf: layout.firstVisibleX) }
+        startMenuWatch()
+    }
+
+    private func menusMatch(_ baseline: [MenuBarAX.Menu]) -> Bool {
+        guard let now = MenuBarAX.frontmostMenus() else { return false }
+        return now.count == baseline.count && zip(now, baseline).allSatisfy { $0.matches($1) }
+    }
+
+    /// The front app's menus as they were when the icons folded.
+    private var foldedMenus: [MenuBarAX.Menu]?
+    private var foldedApp: pid_t?
+    /// Sits over macOS's « while folded, so a click there opens the eye instead.
+    private lazy var shield = OverflowShield { [weak self] in self?.unfold() }
+    private var menuWatch: Timer?
+
+    /// While folded, keeps an eye on the app's menus. If anything cuts them short, such as
+    /// a click on macOS's «, the eye opens so the icons come back in place on the right.
+    private func startMenuWatch() {
+        menuWatch?.invalidate()
+        menuWatch = Timer.scheduledTimer(withTimeInterval: DS.Motion.menuWatch, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.isUnfolded, let folded = self.foldedMenus else { return }
+                // The front app changed: fold() refits and sets a new baseline.
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == self.foldedApp else { return }
+                // macOS's « shows the overflowed icons over the app's menus; Accessibility
+                // still reports the menus as they were, so look for icons there instead.
+                let menusEnd = folded.map(\.frame.maxX).max() ?? 0
+                let probes = stride(from: menusEnd * 0.3, to: menusEnd, by: max(menusEnd * 0.2, 1)).map { $0 }
+                let revealed = MenuBarAX.statusItemCoversMenus(at: probes)
+                if revealed || !self.menusMatch(folded) {
+                    HideousLog.write("\(revealed ? "macOS showed the tucked icons over the app's menus" : "the app's menus were cut short") while folded; opened the eye")
+                    self.unfold()
+                }
+            }
         }
     }
 
@@ -388,10 +399,6 @@ final class MenuBarTucker {
         }
     }
     #endif
-
-    private func setTooMany(_ tooMany: Bool) {
-        if AccessibilityStatus.shared.tooManyTucked != tooMany { AccessibilityStatus.shared.tooManyTucked = tooMany }
-    }
 
     private func setLength(_ length: CGFloat) {
         eye.length = length
@@ -510,4 +517,54 @@ private enum DividerLine {
         image.accessibilityDescription = "Drop icons here to tuck them away"
         return image
     }()
+}
+
+/// An invisible window over macOS's « while the icons are folded. Clicking the « would
+/// show the tucked icons over the app's menus; a click here opens the eye instead, so
+/// they come back in place on the right.
+@MainActor
+private final class OverflowShield {
+    private let onClick: () -> Void
+    private var window: NSPanel?
+
+    init(onClick: @escaping () -> Void) {
+        self.onClick = onClick
+    }
+
+    /// Covers the « that macOS draws just left of `x` (screen coordinates).
+    func show(leftOf x: CGFloat) {
+        guard let screen = NSScreen.screens.first else { return }
+        let height = NSStatusBar.system.thickness
+        let frame = NSRect(x: x - DS.Size.overflowControlWidth, y: screen.frame.maxY - height,
+                           width: DS.Size.overflowControlWidth, height: height)
+        let panel = window ?? makePanel()
+        panel.setFrame(frame, display: true)
+        panel.orderFrontRegardless()
+        window = panel
+    }
+
+    func hide() {
+        window?.orderOut(nil)
+    }
+
+    private func makePanel() -> NSPanel {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.popUpMenuWindow)))
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        panel.isOpaque = false
+        panel.hasShadow = false
+        // Nearly transparent, but not fully, so it still receives clicks.
+        panel.backgroundColor = NSColor.black.withAlphaComponent(DS.Size.shieldAlpha)
+        panel.isReleasedWhenClosed = false
+        let view = ClickView(frame: .zero)
+        view.onClick = { [weak self] in self?.onClick() }
+        panel.contentView = view
+        return panel
+    }
+}
+
+private final class ClickView: NSView {
+    var onClick: (() -> Void)?
+    override func mouseDown(with event: NSEvent) { onClick?() }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

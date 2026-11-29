@@ -10,9 +10,9 @@ A quiet macOS menu bar app that hides everything you don't want seen the moment 
 
 Icons to the right of the line stay visible. The line starts at the far left, so nothing is hidden until you drag icons past it. The eye folds by itself 6 seconds after you open it, unless your pointer is over the menu bar. With **Unfold on hover** on (the default), resting the pointer on the eye opens it too. Icons always stay folded while Clean Mode is on, and you can turn tucking off in the popover.
 
-Tucking needs **Accessibility** permission (see One-time setup). macOS shows its own « at the left of the status area while icons are hidden.
+Tucking needs **Accessibility** permission (see One-time setup). While icons are tucked, macOS shows its own « just left of the visible icons. Clicking it opens the eye, so the icons come back in place on the right. Hideous never touches the app's menus on the left.
 
-How it works: folded, the line's menu bar item stretches leftward until the icons to its left have no room, and macOS moves them behind its «. macOS won't lay out one item wider than about half the screen, so if more room is free, the eye's item stretches too, with the glyph pinned to its right end. macOS can also make room by squeezing the frontmost app's menus, so Hideous never guesses: it reads exactly where every app's menus end through Accessibility (ahead of time, so folding never pauses to measure), stops 40 pt short, and reads the menus again after every fold. If any menu moved or shrank, it unfolds at once and notes it in `~/Library/Logs/Hideous.log`. No private APIs.
+How it works: folded, the line's menu bar item is made just too long to fit, so macOS moves it, and every icon to its left, into its overflow, and draws its « beside the visible icons. Hideous reads exactly where every app's menus end through Accessibility (ahead of time, so folding never pauses to measure) and checks them again after every fold. If they moved, or macOS ever shows the tucked icons over them, the eye opens at once. A faint, invisible window sits over the « so that clicking it opens the eye. No private APIs.
 
 To fold or unfold from a script, post the distributed notification `app.hideous.toggleTuck`.
 

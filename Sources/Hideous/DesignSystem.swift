@@ -47,13 +47,13 @@ enum DS {
         static let eyeEdgeInset: CGFloat = 8
         /// The divider while open: just room for its drop line.
         static let dividerOpen: CGFloat = 8
-        /// Folded, the divider stops this far short of the end of the app's menus, which
-        /// leaves room for macOS's « and a clear gap.
-        static let menuClearance: CGFloat = 40
-        /// The most of the screen's width one menu bar item may take.
-        static let maxScreenShare: CGFloat = 0.48
-        /// How much smaller to try after macOS refuses a width.
-        static let foldStep: CGFloat = 8
+        /// The width of macOS's « control, which the click shield covers.
+        static let overflowControlWidth: CGFloat = 28
+        /// The shield's fill: enough to catch clicks, too faint to see.
+        static let shieldAlpha: CGFloat = 0.01
+        /// Folded, the line is this much longer than the room it has, so macOS overflows
+        /// it, and everything left of it, behind its «.
+        static let overflowMargin: CGFloat = 24
         /// Spacing of the hit-test probes used to find menu bar items.
         static let scanStep: CGFloat = 4
         /// The menu bar adds this much padding to every item's length.
@@ -142,6 +142,8 @@ enum DS {
         static let layoutSettle: TimeInterval = 0.3
         /// How often to check whether Accessibility permission has been granted.
         static let permissionPoll: TimeInterval = 2
+        /// While folded, how often to check that the app's menus are untouched.
+        static let menuWatch: TimeInterval = 0.5
         /// After an app launches, wait this long before reading its menus.
         static let launchMeasureDelay: TimeInterval = 2
     }
