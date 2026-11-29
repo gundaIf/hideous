@@ -1,5 +1,7 @@
 # Hideous
 
+<img src="docs/icon.png" width="128" alt="The Hideous icon: a closed eye on a dark rounded square">
+
 A quiet macOS menu bar app that hides everything you don't want seen the moment someone can see your screen.
 
 ## Tuck menu bar icons inside the eye
@@ -80,6 +82,10 @@ macOS has no single public "screen is being shared" signal, so Hideous checks fo
 - the macOS screenshot and recording controls
 
 These are heuristics, so if your app isn't caught, use the hotkey. See `Sources/Hideous/ShareDetector.swift`.
+
+## App icon
+
+The icon is drawn in code by `scripts/make-icon.swift` (the menu bar eye, closed, on a graphite squircle). Run `swift scripts/make-icon.swift` to regenerate `Resources/AppIcon.icns` and `docs/icon.png`.
 
 ## Project layout
 
