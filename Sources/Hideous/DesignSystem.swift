@@ -45,15 +45,17 @@ enum DS {
         static let eyeHitWidth: CGFloat = 28
         /// Keeps the glyph off the item's very right edge when it's drawn into a wide item.
         static let eyeEdgeInset: CGFloat = 8
-        /// The open eye with its drop line, while tucking is on.
-        static let eyeOpenWidth: CGFloat = 40
-        /// Folded, the eye stops this far short of the end of the app's menus, which
+        /// The divider while open: just room for its drop line.
+        static let dividerOpen: CGFloat = 8
+        /// Folded, the divider stops this far short of the end of the app's menus, which
         /// leaves room for macOS's « and a clear gap.
-        static let menuClearance: CGFloat = 72
+        static let menuClearance: CGFloat = 40
         /// The most of the screen's width one menu bar item may take.
         static let maxScreenShare: CGFloat = 0.48
         /// How much smaller to try after macOS refuses a width.
         static let foldStep: CGFloat = 8
+        /// The menu bar adds this much padding to every item's length.
+        static let itemPadding: CGFloat = 16
     }
 
     /// Type is always SF Pro at system sizes. No custom fonts, no all caps.
@@ -138,6 +140,8 @@ enum DS {
         static let layoutSettle: TimeInterval = 0.3
         /// How often to check whether Accessibility permission has been granted.
         static let permissionPoll: TimeInterval = 2
+        /// After an app launches, wait this long before reading its menus.
+        static let launchMeasureDelay: TimeInterval = 2
     }
 }
 

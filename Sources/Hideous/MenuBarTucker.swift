@@ -2,19 +2,22 @@ import AppKit
 
 /// Tucks menu bar icons away inside the eye.
 ///
-/// Open the eye and a faint drop line shows on its left. Command-drag icons there, to
-/// the eye's left, and close the eye: they're hidden inside it. Icons to the eye's right
-/// always stay visible.
+/// Open the eye and a faint drop line appears in the menu bar. Command-drag icons to the
+/// left of the line and close the eye: they're tucked away inside it. Icons to the
+/// line's right stay visible.
 ///
-/// How: folded, the eye's status item grows leftward with its glyph pinned to the right
-/// end, until there's no room left for the icons to its left. macOS then moves them
-/// behind its own « overflow. No private APIs.
+/// How: folded, the line's status item stretches leftward across the free room, until
+/// the icons to its left have nowhere to go and macOS moves them behind its own «.
+/// macOS won't lay out one item wider than about half the screen; if more room is
+/// free, the eye's item stretches by the difference, its glyph pinned to the right end.
+/// No private APIs.
 ///
 /// Safety: macOS may squeeze the frontmost app's menus instead of hiding icons, so the
-/// width is never guessed. Accessibility gives the exact end of the app's menus (read
-/// once per app while the menu bar isn't crowded), and the eye stops a clear margin
-/// short of it. After every fold the menus are read again; if any moved or shrank, the
-/// fold is undone at once and logged. Without Accessibility permission, tucking stays off.
+/// width is never guessed. Accessibility gives the exact end of every app's menus (read
+/// ahead of time, from apps in the background, so folding never has to pause to
+/// measure), and the line stops a clear margin short of it. After every fold the menus
+/// are read again; if any moved or shrank, the fold is undone at once and logged.
+/// Without Accessibility permission, tucking stays off.
 @MainActor
 final class MenuBarTucker {
     /// Called with `true` when the icons unfold and `false` when they fold.
@@ -23,8 +26,12 @@ final class MenuBarTucker {
     var onUnsafeFold: (() -> Void)?
 
     static let eyeName = "HideousEye"
+    private static let dividerName = "HideousDropLine"
 
     private let eye: NSStatusItem
+    /// The divider: a faint drop line while open. Icons to its left are tucked away.
+    private var divider: NSStatusItem?
+    private var launchObserver: NSObjectProtocol?
     private let prefs: Preferences
     private var foldTimer: Timer?
     private var hoverWatcher: HoverWatcher?
@@ -57,6 +64,14 @@ final class MenuBarTucker {
                 self.fold()
             }
         }
+        launchObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                // Measure a new app's menus while it's still settling in the background.
+                DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.launchMeasureDelay) { self?.measureMenus() }
+            }
+        }
         updateTracking()
         // Lets scripts fold and unfold: post "app.hideous.toggleTuck" as a distributed
         // notification (used for testing; harmless otherwise).
@@ -73,7 +88,22 @@ final class MenuBarTucker {
         let enabled = enabled && MenuBarAX.isTrusted
         guard enabled != isEnabled else { return }
         isEnabled = enabled
-        if enabled { fold() } else { unfold(scheduling: false) }
+        if enabled {
+            measureMenus()
+            makeDivider()
+            unfold(scheduling: false)
+            // Let the divider settle, note where everything sits, then fold.
+            DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle * 2) { [weak self] in
+                guard let self, self.isEnabled else { return }
+                self.measureLayout()
+                self.fold()
+            }
+        } else {
+            unfold(scheduling: false)
+            if let divider { NSStatusBar.system.removeStatusItem(divider) }
+            divider = nil
+            layout = nil
+        }
     }
 
     /// Clean Mode folds the icons and keeps them folded until it ends.
@@ -104,8 +134,16 @@ final class MenuBarTucker {
         generation += 1
         cancelFold()
         setUnfolded(true)
-        setLength(isEnabled ? DS.Size.eyeOpenWidth : NSStatusItem.squareLength)
+        setLength(NSStatusItem.squareLength)
+        renderDivider(open: true)
         if scheduling, isEnabled { scheduleFold() }
+        // While open, the bar isn't crowded: a good moment to measure.
+        let current = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
+            guard let self, self.generation == current, self.isEnabled else { return }
+            self.measureMenus()
+            self.measureLayout()
+        }
     }
 
     func fold() {
@@ -115,60 +153,118 @@ final class MenuBarTucker {
         let current = generation
         setUnfolded(false)
 
-        let key = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
-        if let natural = naturalMenus[key] {
-            apply(natural: natural, current: current)
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              let layout, let baseline = MenuBarAX.frontmostMenus()
+        else {
+            HideousLog.write("couldn't read the menu bar; leaving icons unfolded")
+            unfold(scheduling: false)
             return
         }
-        // First fold with this app in front: read its menus with the eye at its normal
-        // width, so nothing is crowded, then fold.
-        setLength(NSStatusItem.squareLength)
-        DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
-            guard let self, self.generation == current else { return }
-            guard let menus = MenuBarAX.frontmostMenus() else {
-                HideousLog.write("couldn't read the menus of \(key); leaving icons unfolded")
-                self.unfold(scheduling: false)
-                return
-            }
-            self.naturalMenus[key] = menus
-            self.apply(natural: menus, current: current)
-        }
+        // The app's menus at their natural width: measured ahead of time, or, failing
+        // that, the widest menus seen in any app, which is always safe.
+        let key = app.bundleIdentifier ?? ""
+        let menusEnd = naturalMenus[key]?.map(\.frame.maxX).max()
+            ?? naturalMenus.values.compactMap { $0.map(\.frame.maxX).max() }.max()
+            ?? baseline.map(\.frame.maxX).max()
+            ?? layout.dividerRight
+        apply(layout: layout, menusEnd: menusEnd, baseline: baseline, current: current)
     }
 
     // MARK: - Private
 
-    /// Sizes the eye to stop a clear margin short of the app's menus, then checks.
-    private func apply(natural: [MenuBarAX.Menu], current: Int) {
-        guard let frame = eye.button?.window?.frame, let menusEnd = natural.map(\.frame.maxX).max() else {
-            unfold(scheduling: false)
-            return
-        }
-        let right = frame.maxX
-        // macOS won't lay out one item wider than about half the screen.
-        let screenWidth = eye.button?.window?.screen?.frame.width ?? NSScreen.main?.frame.width ?? 0
-        let length = min(right - menusEnd - DS.Size.menuClearance,
-                         screenWidth * DS.Size.maxScreenShare,
-                         refusedLength - DS.Size.foldStep)
-        guard length > DS.Size.eyeOpenWidth else { return }
-        setLength(length)
-        DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
-            guard let self, self.generation == current else { return }
-            self.check(natural: natural, length: length, right: right)
+    /// Where the divider and the eye sit while open: their frames are only reliable then.
+    private struct Layout {
+        var dividerRight: CGFloat
+        var eyeRight: CGFloat
+        var eyeLength: CGFloat
+    }
+
+    private var layout: Layout?
+
+    private func measureLayout() {
+        guard let dividerFrame = divider?.button?.window?.frame, let eyeFrame = eye.button?.window?.frame,
+              isOnMenuBar(dividerFrame), isOnMenuBar(eyeFrame)
+        else { return }
+        layout = Layout(dividerRight: dividerFrame.maxX, eyeRight: eyeFrame.maxX,
+                        eyeLength: eyeFrame.width - DS.Size.itemPadding)
+    }
+
+    /// Measures every running app's menus. Apps in the background report their menus at
+    /// natural width; the front app does too while the icons are unfolded.
+    private func measureMenus() {
+        guard MenuBarAX.isTrusted else { return }
+        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+            guard let key = app.bundleIdentifier, !app.isActive || isUnfolded,
+                  let menus = MenuBarAX.menus(of: app.processIdentifier), !menus.isEmpty
+            else { continue }
+            naturalMenus[key] = menus
         }
     }
 
-    /// Undoes the fold if macOS refused the width or the app's menus moved or shrank.
-    private func check(natural: [MenuBarAX.Menu], length: CGFloat, right: CGFloat) {
-        if let frame = eye.button?.window?.frame, abs(frame.maxX - right) > 2 || frame.width < length {
-            // Refused: remember the limit and fold again below it.
-            HideousLog.write("macOS refused a \(Int(length)) pt eye; trying smaller")
-            refusedLength = length
-            if refusedLength - DS.Size.foldStep > DS.Size.eyeOpenWidth { fold() } else { unfold(scheduling: false) }
+    /// Creates the divider. macOS chooses where a new item first appears (usually near
+    /// the eye); after that, it goes wherever the user drags it.
+    private func makeDivider() {
+        guard divider == nil else { return }
+        let item = NSStatusBar.system.statusItem(withLength: DS.Size.dividerOpen)
+        item.autosaveName = Self.dividerName
+        item.button?.setAccessibilityLabel("Hideous divider")
+        divider = item
+    }
+
+    private func isOnMenuBar(_ frame: NSRect) -> Bool {
+        guard let screen = eye.button?.window?.screen ?? NSScreen.main else { return false }
+        return frame.maxY > screen.frame.maxY - NSStatusBar.system.thickness - 1 && frame.width > 0
+    }
+
+    /// Stretches the divider across the free room up to a clear margin short of the app's
+    /// menus. macOS caps one item at about half the screen; if more room is free, the eye
+    /// stretches by the difference. Everything is set at once, then checked.
+    private func apply(layout: Layout, menusEnd: CGFloat, baseline: [MenuBarAX.Menu], current: Int) {
+        let screenWidth = eye.button?.window?.screen?.frame.width ?? NSScreen.main?.frame.width ?? 0
+        let cap = min(screenWidth * DS.Size.maxScreenShare, refusedLength - DS.Size.foldStep)
+        let needed = layout.dividerRight - menusEnd - DS.Size.menuClearance - DS.Size.itemPadding
+        guard needed > DS.Size.dividerOpen else { return }
+        let dividerLength = min(needed, cap)
+        let extra = needed - dividerLength
+        let eyeLength = min(layout.eyeLength + extra, cap)
+        renderDivider(open: false)
+        divider?.length = dividerLength
+        if extra > 0 { setLength(eyeLength) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
+            guard let self, self.generation == current else { return }
+            self.check(baseline: baseline, layout: layout,
+                       dividerLength: dividerLength, eyeLength: extra > 0 ? eyeLength : nil)
+        }
+    }
+
+    /// Undoes the fold if macOS refused a width or the app's menus moved or shrank.
+    private func check(baseline: [MenuBarAX.Menu], layout: Layout, dividerLength: CGFloat, eyeLength: CGFloat?) {
+        let eyeGrowth = (eyeLength ?? layout.eyeLength) - layout.eyeLength
+        var eyeOK = true
+        if let eyeLength {
+            if let frame = eye.button?.window?.frame {
+                eyeOK = abs(frame.maxX - layout.eyeRight) <= 2 && frame.width >= eyeLength
+            } else {
+                eyeOK = false
+            }
+        }
+        var dividerOK = false
+        if let frame = divider?.button?.window?.frame {
+            dividerOK = abs(frame.maxX - (layout.dividerRight - eyeGrowth)) <= 2 && frame.width >= dividerLength
+        }
+        if !eyeOK || !dividerOK {
+            // Refused: remember the limit, put everything back, and fold once more below it.
+            let refused = max(dividerLength, eyeLength ?? 0)
+            HideousLog.write("macOS refused a \(Int(refused)) pt item; trying smaller")
+            let retry = refused < refusedLength
+            refusedLength = refused
+            unfold(scheduling: false)
+            if retry { DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in self?.fold() } }
             return
         }
         guard let now = MenuBarAX.frontmostMenus(),
-              now.count == natural.count,
-              zip(now, natural).allSatisfy({ $0.matches($1) })
+              now.count == baseline.count,
+              zip(now, baseline).allSatisfy({ $0.matches($1) })
         else {
             HideousLog.write("tucking moved the app's menus; unfolded to put them back")
             unfold(scheduling: false)
@@ -183,11 +279,21 @@ final class MenuBarTucker {
         updateTracking()
     }
 
-    /// Draws the glyph pinned to the right end, with the drop line while open.
+    /// Open, the divider is a faint drop line; folded, it's empty.
+    private func renderDivider(open: Bool) {
+        guard let divider else { return }
+        if open {
+            divider.length = DS.Size.dividerOpen
+            divider.button?.image = DividerLine.image
+        } else {
+            divider.button?.image = nil
+        }
+    }
+
+    /// Draws the glyph pinned to the right end of the eye's item.
     private func render() {
         guard let button = eye.button, let glyph else { return }
         let length = eye.length
-        let showsDropLine = isEnabled && isUnfolded
         guard length > 0 else {
             button.image = glyph
             return
@@ -195,14 +301,6 @@ final class MenuBarTucker {
         let size = NSSize(width: max(glyph.size.width, length - DS.Size.eyeEdgeInset), height: glyph.size.height)
         let image = NSImage(size: size, flipped: false) { rect in
             glyph.draw(in: NSRect(x: rect.maxX - glyph.size.width, y: 0, width: glyph.size.width, height: glyph.size.height))
-            if showsDropLine {
-                NSColor.black.withAlphaComponent(DS.DropLine.opacity).setFill()
-                NSBezierPath(
-                    roundedRect: NSRect(x: rect.minX, y: rect.midY - DS.DropLine.height / 2,
-                                        width: DS.DropLine.width, height: DS.DropLine.height),
-                    xRadius: DS.DropLine.width / 2, yRadius: DS.DropLine.width / 2
-                ).fill()
-            }
             return true
         }
         image.isTemplate = glyph.isTemplate
@@ -274,4 +372,22 @@ private final class HoverWatcher: NSResponder {
     override func mouseExited(with event: NSEvent) {
         MainActor.assumeIsolated { handler(false) }
     }
+}
+
+/// The divider's drop line: a short, rounded, quiet vertical stroke.
+private enum DividerLine {
+    static let image: NSImage = {
+        let size = NSSize(width: DS.DropLine.width + 2, height: DS.DropLine.height)
+        let image = NSImage(size: size, flipped: false) { rect in
+            NSColor.black.withAlphaComponent(DS.DropLine.opacity).setFill()
+            NSBezierPath(
+                roundedRect: NSRect(x: 1, y: 0, width: DS.DropLine.width, height: rect.height),
+                xRadius: DS.DropLine.width / 2, yRadius: DS.DropLine.width / 2
+            ).fill()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Drop icons here to tuck them away"
+        return image
+    }()
 }

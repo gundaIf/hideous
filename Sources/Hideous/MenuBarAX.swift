@@ -23,6 +23,20 @@ enum MenuBarAX {
         }
     }
 
+    /// Any running app's menus. Apps in the background report them at natural width.
+    static func menus(of pid: pid_t) -> [Menu]? {
+        guard isTrusted else { return nil }
+        let element = AXUIElementCreateApplication(pid)
+        guard let menuBar: AXUIElement = attribute(element, kAXMenuBarAttribute),
+              let children: [AXUIElement] = attribute(menuBar, kAXChildrenAttribute)
+        else { return nil }
+        return children.compactMap { child -> Menu? in
+            guard let frame = frame(of: child) else { return nil }
+            let title: String = attribute(child, kAXTitleAttribute) ?? ""
+            return Menu(title: title, frame: frame)
+        }.sorted { $0.frame.minX < $1.frame.minX }
+    }
+
     /// The frontmost app's menu titles and their frames, left to right, in AppKit screen
     /// coordinates (origin bottom left). Nil without permission or if it can't be read.
     static func frontmostMenus() -> [Menu]? {

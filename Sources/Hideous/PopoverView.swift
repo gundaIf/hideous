@@ -265,7 +265,7 @@ private struct MenuBarSection: View {
 
                 if !prefs.tuckHintDismissed {
                     HStack(alignment: .top, spacing: DS.Space.s) {
-                        Text("Click the eye to open it, then hold ⌘ and drag icons to its left. Close the eye and they're tucked away inside it.")
+                        Text("Click the eye to open it. Hold ⌘ and drag icons to the left of the faint line. Close the eye and they're tucked away inside it.")
                             .font(DS.Font.caption)
                             .foregroundStyle(DS.Ink.secondary)
                             .fixedSize(horizontal: false, vertical: true)

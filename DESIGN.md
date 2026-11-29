@@ -17,14 +17,14 @@
 | --- | --- |
 | Space (4 pt grid) | xxs 2, xs 4, s 8, m 12, l 16, xl 24 |
 | Radius (continuous corners) | control 6, tile 12, shield 12 |
-| Size | popover 320, tile icon 28, header eye 40, desktop picker 150, shield picker 110, app icon 18, eye hit width 28, glyph inset 8 from the item's right edge, open eye 40, menu clearance 72, at most 48% of the screen, fold step 8 |
+| Size | popover 320, tile icon 28, header eye 40, desktop picker 150, shield picker 110, app icon 18, eye hit width 28, glyph inset 8 from the item's right edge, drop line item 8, menu clearance 40, item padding 16, at most 48% of the screen, fold step 8 |
 | Type (SF Pro) | label 12 medium, body 12, caption 11, symbol 13 medium, shield symbol 24 medium, dismiss glyph 9 bold |
 | Color | primary and secondary ink, fill 5%, strong fill 9%, hairline 8%, warning orange, live coral (eye only) |
 | Materials | the popover's own material; shields use `hudWindow` behind-window blur with a 28% black tint and 85% white ink |
 | Eye openness | folded 0, unfolded 0.5, live 1 |
 | Eye glow | coral at 45%, 6 pt radius, only while live |
 | Calm cover | wallpaper's average color darkened to 22% (top left) and 34% (bottom right), a 6% white highlight at (0.3, 0.25) with a 900 pt radius; falls back to a fixed deep blue-grey gradient if the wallpaper can't be read |
-| Motion | quick 0.18 s ease-out (hover), standard spring 0.35 s (toggles, layout), eye spring 0.35 s, fade 0.25 s (covers and shields), blink 0.28 s (menu bar eye), auto-fold 6 s (tucked icons), layout settle 0.3 s (checking a resized item), permission poll 2 s |
+| Motion | quick 0.18 s ease-out (hover), standard spring 0.35 s (toggles, layout), eye spring 0.35 s, fade 0.25 s (covers and shields), blink 0.28 s (menu bar eye), auto-fold 6 s (tucked icons), layout settle 0.3 s (checking a resized item), permission poll 2 s, measure a launched app after 2 s |
 
 ## The eye
 
@@ -37,7 +37,7 @@ The eye is the only custom glyph. It's drawn in code (`EyeGeometry`) in a 20 × 
 
 ## Tucking
 
-Hideous adds nothing to the menu bar except the eye. Open (while tucking is on), the eye's item is 40 pt wide, with a faint 1.5 × 14 pt drop line (template, 45% alpha) at its left: that's where icons go to be tucked away. Folded, the item stretches leftward across the status area with the glyph pinned to its right end and nothing else drawn. Only clicks and hover on the glyph itself (the right 28 pt) count.
+Hideous adds two things to the menu bar: the eye, and a drop line that's only visible while the eye is open. The line is a 1.5 × 14 pt rounded stroke (template, 45% alpha) in an 8 pt item. Icons to its left are tucked away. Folded, the line's item is empty and stretches across the free room; if it needs more than macOS allows one item, the eye's item stretches too, with the glyph pinned to its right end. Only clicks and hover on the glyph itself (the right 28 pt) count.
 
 ## Layout
 

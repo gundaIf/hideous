@@ -4,15 +4,17 @@ A quiet macOS menu bar app that hides everything you don't want seen the moment 
 
 ## Tuck menu bar icons inside the eye
 
-1. **Click** the eye. It opens halfway, with a faint drop line on its left.
-2. Hold **⌘** and drag the icons you want hidden to the eye's left, onto the drop line.
+1. **Click** the eye. It opens halfway, and a faint drop line appears in the menu bar.
+2. Hold **⌘** and drag the icons you want hidden to the **left** of the line.
 3. **Click** the eye again. It closes, and those icons are tucked away inside it.
 
-Icons to the right of the eye always stay visible. The eye folds by itself 6 seconds after you open it, unless your pointer is over the menu bar. With **Unfold on hover** on (the default), resting the pointer on the eye opens it too. Icons always stay folded while Clean Mode is on, and you can turn tucking off in the popover.
+Icons to the right of the line stay visible. The line starts at the far left, so nothing is hidden until you drag icons past it. The eye folds by itself 6 seconds after you open it, unless your pointer is over the menu bar. With **Unfold on hover** on (the default), resting the pointer on the eye opens it too. Icons always stay folded while Clean Mode is on, and you can turn tucking off in the popover.
 
 Tucking needs **Accessibility** permission (see One-time setup). macOS shows its own « at the left of the status area while icons are hidden.
 
-How it works: folded, the eye's menu bar item stretches leftward, with the glyph pinned to its right end, until icons to its left have no room and macOS moves them behind its «. macOS can also make room by squeezing the frontmost app's menus, so Hideous never guesses. It reads exactly where the app's menus end through Accessibility, stops 72 pt short of that, and reads the menus again after every fold. If any menu moved or shrank, it unfolds at once. No private APIs.
+How it works: folded, the line's menu bar item stretches leftward until the icons to its left have no room, and macOS moves them behind its «. macOS won't lay out one item wider than about half the screen, so if more room is free, the eye's item stretches too, with the glyph pinned to its right end. macOS can also make room by squeezing the frontmost app's menus, so Hideous never guesses: it reads exactly where every app's menus end through Accessibility (ahead of time, so folding never pauses to measure), stops 40 pt short, and reads the menus again after every fold. If any menu moved or shrank, it unfolds at once and notes it in `~/Library/Logs/Hideous.log`. No private APIs.
+
+To fold or unfold from a script, post the distributed notification `app.hideous.toggleTuck`.
 
 ## Clean Mode
 
