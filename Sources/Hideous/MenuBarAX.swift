@@ -53,6 +53,50 @@ enum MenuBarAX {
         return menus.isEmpty ? nil : menus.sorted { $0.frame.minX < $1.frame.minX }
     }
 
+    /// Every status item in the menu bar right of `start`, left to right, found by
+    /// hit-testing along the bar. (On macOS 27 the menu bar draws every app's items, so
+    /// apps don't list them; hit-testing finds them all.)
+    static func statusItems(from start: CGFloat) -> [StatusItem] {
+        guard isTrusted, let screen = NSScreen.screens.first else { return [] }
+        let systemWide = AXUIElementCreateSystemWide()
+        let y = Float(NSStatusBar.system.thickness / 2)
+        var items: [StatusItem] = []
+        var x = start
+        while x < screen.frame.maxX {
+            var element: AXUIElement?
+            if AXUIElementCopyElementAtPosition(systemWide, Float(x), y, &element) == .success, let element,
+               let item = statusItem(element) {
+                if items.last.map({ abs($0.frame.minX - item.frame.minX) > 1 }) ?? true { items.append(item) }
+                x = max(x + DS.Size.scanStep, item.frame.maxX + 1)
+            } else {
+                x += DS.Size.scanStep
+            }
+        }
+        return items
+    }
+
+    /// The menu bar item an element belongs to, if it's a status item.
+    private static func statusItem(_ element: AXUIElement) -> StatusItem? {
+        var current: AXUIElement? = element
+        for _ in 0..<3 {
+            guard let el = current else { return nil }
+            let role: String = attribute(el, kAXRoleAttribute) ?? ""
+            if role == kAXMenuBarItemRole as String, let frame = frame(of: el) {
+                var pid: pid_t = 0
+                AXUIElementGetPid(el, &pid)
+                return StatusItem(pid: pid, frame: frame)
+            }
+            if role == kAXMenuBarRole as String { return nil }
+            current = attribute(el, kAXParentAttribute)
+        }
+        return nil
+    }
+
+    struct StatusItem {
+        let pid: pid_t
+        let frame: CGRect
+    }
+
     struct Menu: Equatable {
         let title: String
         let frame: CGRect
@@ -97,6 +141,8 @@ final class AccessibilityStatus: ObservableObject {
     static let shared = AccessibilityStatus()
 
     @Published private(set) var isTrusted = MenuBarAX.isTrusted
+    /// More icons are left of the line than one menu bar item can cover.
+    @Published var tooManyTucked = false
     private var timer: Timer?
 
     private init() {

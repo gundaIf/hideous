@@ -54,6 +54,8 @@ enum DS {
         static let maxScreenShare: CGFloat = 0.48
         /// How much smaller to try after macOS refuses a width.
         static let foldStep: CGFloat = 8
+        /// Spacing of the hit-test probes used to find menu bar items.
+        static let scanStep: CGFloat = 4
         /// The menu bar adds this much padding to every item's length.
         static let itemPadding: CGFloat = 16
     }

@@ -38,6 +38,7 @@ final class MenuBarTucker {
     private var trackingArea: NSTrackingArea?
     private var appObserver: NSObjectProtocol?
     private var toggleObserver: NSObjectProtocol?
+    private var testObserver: NSObjectProtocol?
     private var glyph: NSImage?
     /// Bumped on every fold or unfold, so a stale check never applies.
     private var generation = 0
@@ -75,6 +76,17 @@ final class MenuBarTucker {
         updateTracking()
         // Lets scripts fold and unfold: post "app.hideous.toggleTuck" as a distributed
         // notification (used for testing; harmless otherwise).
+        #if DEBUG
+        // Test only: post "app.hideous.testPlaceDivider" with the object "N" to drag the
+        // line (Hideous's own item, nobody else's) to just after the Nth icon. "all" puts it
+        // just left of the eye.
+        testObserver = DistributedNotificationCenter.default().addObserver(
+            forName: .init("app.hideous.testPlaceDivider"), object: nil, queue: .main
+        ) { [weak self] note in
+            let arg = note.object as? String ?? "0"
+            MainActor.assumeIsolated { self?.testPlaceDivider(after: arg) }
+        }
+        #endif
         toggleObserver = DistributedNotificationCenter.default().addObserver(
             forName: .init("app.hideous.toggleTuck"), object: nil, queue: .main
         ) { [weak self] _ in
@@ -147,8 +159,15 @@ final class MenuBarTucker {
     }
 
     func fold() {
+        fold(retrying: false)
+    }
+
+    private func fold(retrying: Bool) {
         guard isEnabled else { return }
         cancelFold()
+        // While open, frames are reliable: note where everything sits right now, in case
+        // icons were dragged since the last look.
+        if isUnfolded { measureLayout() }
         generation += 1
         let current = generation
         setUnfolded(false)
@@ -167,7 +186,7 @@ final class MenuBarTucker {
             ?? naturalMenus.values.compactMap { $0.map(\.frame.maxX).max() }.max()
             ?? baseline.map(\.frame.maxX).max()
             ?? layout.dividerRight
-        apply(layout: layout, menusEnd: menusEnd, baseline: baseline, current: current)
+        apply(layout: layout, menusEnd: menusEnd, baseline: baseline, current: current, retrying: retrying)
     }
 
     // MARK: - Private
@@ -177,6 +196,10 @@ final class MenuBarTucker {
         var dividerRight: CGFloat
         var eyeRight: CGFloat
         var eyeLength: CGFloat
+        /// Any icons left of the line, to tuck away.
+        var hasTucked: Bool
+        /// Any icons between the line and the eye, which must stay packed against it.
+        var hasBetween: Bool
     }
 
     private var layout: Layout?
@@ -185,8 +208,20 @@ final class MenuBarTucker {
         guard let dividerFrame = divider?.button?.window?.frame, let eyeFrame = eye.button?.window?.frame,
               isOnMenuBar(dividerFrame), isOnMenuBar(eyeFrame)
         else { return }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let others = MenuBarAX.statusItems(from: dividerFrame.minX - NSStatusBar.system.thickness * 30)
+            .filter { $0.pid != ownPID }
+        let tucked = others.contains { $0.frame.maxX <= dividerFrame.minX + 1 && $0.frame.minX > menusEndGuess }
+        let between = others.contains { $0.frame.minX >= dividerFrame.maxX - 1 && $0.frame.maxX <= eyeFrame.minX + 1 }
         layout = Layout(dividerRight: dividerFrame.maxX, eyeRight: eyeFrame.maxX,
-                        eyeLength: eyeFrame.width - DS.Size.itemPadding)
+                        eyeLength: eyeFrame.width - DS.Size.itemPadding,
+                        hasTucked: tucked, hasBetween: between)
+    }
+
+    /// Where the frontmost app's menus end, as far as is known.
+    private var menusEndGuess: CGFloat {
+        let key = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        return naturalMenus[key]?.map(\.frame.maxX).max() ?? MenuBarAX.frontmostMenus()?.map(\.frame.maxX).max() ?? 0
     }
 
     /// Measures every running app's menus. Apps in the background report their menus at
@@ -219,26 +254,42 @@ final class MenuBarTucker {
     /// Stretches the divider across the free room up to a clear margin short of the app's
     /// menus. macOS caps one item at about half the screen; if more room is free, the eye
     /// stretches by the difference. Everything is set at once, then checked.
-    private func apply(layout: Layout, menusEnd: CGFloat, baseline: [MenuBarAX.Menu], current: Int) {
+    private func apply(layout: Layout, menusEnd: CGFloat, baseline: [MenuBarAX.Menu], current: Int, retrying: Bool) {
         let screenWidth = eye.button?.window?.screen?.frame.width ?? NSScreen.main?.frame.width ?? 0
         let cap = min(screenWidth * DS.Size.maxScreenShare, refusedLength - DS.Size.foldStep)
+        // Nothing left of the line: the eye just closes.
+        guard layout.hasTucked else {
+            setTooMany(false)
+            renderDivider(open: false)
+            return
+        }
         let needed = layout.dividerRight - menusEnd - DS.Size.menuClearance - DS.Size.itemPadding
         guard needed > DS.Size.dividerOpen else { return }
         let dividerLength = min(needed, cap)
-        let extra = needed - dividerLength
+        // The eye may stretch only when no icons sit between it and the line; otherwise
+        // its empty stretch would leave a hole beside them. Then a tucked icon or two may
+        // stay visible instead, and the popover says so.
+        let extra = layout.hasBetween ? 0 : needed - dividerLength
+        if layout.hasBetween, needed > dividerLength {
+            HideousLog.write("more icons are left of the line than fit in one item; some stay visible")
+            setTooMany(true)
+        } else {
+            setTooMany(false)
+        }
         let eyeLength = min(layout.eyeLength + extra, cap)
         renderDivider(open: false)
         divider?.length = dividerLength
-        if extra > 0 { setLength(eyeLength) }
+        setLength(extra > 0 ? eyeLength : NSStatusItem.squareLength)
         DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
             guard let self, self.generation == current else { return }
             self.check(baseline: baseline, layout: layout,
-                       dividerLength: dividerLength, eyeLength: extra > 0 ? eyeLength : nil)
+                       dividerLength: dividerLength, eyeLength: extra > 0 ? eyeLength : nil, retrying: retrying)
         }
     }
 
     /// Undoes the fold if macOS refused a width or the app's menus moved or shrank.
-    private func check(baseline: [MenuBarAX.Menu], layout: Layout, dividerLength: CGFloat, eyeLength: CGFloat?) {
+    private func check(baseline: [MenuBarAX.Menu], layout: Layout, dividerLength: CGFloat, eyeLength: CGFloat?,
+                       retrying: Bool, settled: Bool = false) {
         let eyeGrowth = (eyeLength ?? layout.eyeLength) - layout.eyeLength
         var eyeOK = true
         if let eyeLength {
@@ -252,14 +303,31 @@ final class MenuBarTucker {
         if let frame = divider?.button?.window?.frame {
             dividerOK = abs(frame.maxX - (layout.dividerRight - eyeGrowth)) <= 2 && frame.width >= dividerLength
         }
+        if !eyeOK || !dividerOK, !settled {
+            // Bigger resizes can take a moment longer to lay out: look once more before
+            // opening anything.
+            let current = generation
+            DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
+                guard let self, self.generation == current else { return }
+                self.check(baseline: baseline, layout: layout, dividerLength: dividerLength,
+                           eyeLength: eyeLength, retrying: retrying, settled: true)
+            }
+            return
+        }
         if !eyeOK || !dividerOK {
-            // Refused: remember the limit, put everything back, and fold once more below it.
+            // Usually the icons moved since the last look: open, look again, and retry.
+            // Only if that fails too did macOS refuse the width; then remember the limit.
             let refused = max(dividerLength, eyeLength ?? 0)
-            HideousLog.write("macOS refused a \(Int(refused)) pt item; trying smaller")
-            let retry = refused < refusedLength
-            refusedLength = refused
             unfold(scheduling: false)
-            if retry { DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in self?.fold() } }
+            if retrying {
+                HideousLog.write("macOS refused a \(Int(refused)) pt item; trying smaller")
+                guard refused < refusedLength else { return }
+                refusedLength = refused
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
+                guard let self, self.isUnfolded else { return }
+                self.fold(retrying: true)
+            }
             return
         }
         guard let now = MenuBarAX.frontmostMenus(),
@@ -271,6 +339,58 @@ final class MenuBarTucker {
             onUnsafeFold?()
             return
         }
+    }
+
+    #if DEBUG
+    private func testPlaceDivider(after arg: String) {
+        unfold(scheduling: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self, let dividerFrame = self.divider?.button?.window?.frame,
+                  let eyeFrame = self.eye.button?.window?.frame, let screen = NSScreen.screens.first
+            else { return }
+            let ownPID = ProcessInfo.processInfo.processIdentifier
+            let icons = MenuBarAX.statusItems(from: self.menusEndGuess + 1)
+                .filter { $0.pid != ownPID && $0.frame.maxX <= eyeFrame.minX + 1 }
+            let targetX: CGFloat
+            if arg == "all" {
+                targetX = eyeFrame.minX - 3
+            } else if let n = Int(arg), n > 0, n <= icons.count {
+                targetX = icons[n - 1].frame.maxX - 3
+            } else {
+                targetX = (icons.first?.frame.minX ?? dividerFrame.minX) + 3
+            }
+            // AppKit y is bottom-up; events use top-left.
+            let y = screen.frame.maxY - dividerFrame.midY
+            let start = CGPoint(x: dividerFrame.midX, y: y)
+            let end = CGPoint(x: targetX, y: y)
+            let original = CGEvent(source: nil)?.location ?? start
+            let source = CGEventSource(stateID: .hidSystemState)
+            func post(_ type: CGEventType, _ point: CGPoint, flags: CGEventFlags = .maskCommand) {
+                let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+                event?.flags = flags
+                event?.post(tap: .cghidEventTap)
+            }
+            post(.mouseMoved, start, flags: [])
+            usleep(80_000)
+            post(.leftMouseDown, start)
+            usleep(150_000)
+            let steps = 30
+            for i in 1...steps {
+                let t = CGFloat(i) / CGFloat(steps)
+                post(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * t, y: y))
+                usleep(15_000)
+            }
+            usleep(150_000)
+            post(.leftMouseUp, end)
+            usleep(80_000)
+            post(.mouseMoved, original, flags: [])
+            HideousLog.write("test: dragged the line from \(Int(start.x)) to \(Int(end.x)) (after \(arg))")
+        }
+    }
+    #endif
+
+    private func setTooMany(_ tooMany: Bool) {
+        if AccessibilityStatus.shared.tooManyTucked != tooMany { AccessibilityStatus.shared.tooManyTucked = tooMany }
     }
 
     private func setLength(_ length: CGFloat) {
