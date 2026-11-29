@@ -155,14 +155,14 @@ private struct ShieldLabel: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.28)
+            DS.Shield.tint
             VStack(spacing: DS.Space.s) {
                 Image(systemName: "eye.slash")
-                    .font(.system(size: 24, weight: .medium))
+                    .font(DS.Font.shieldSymbol)
                 Text("\(appName) is hidden")
                     .font(DS.Font.label)
             }
-            .foregroundStyle(.white.opacity(0.85))
+            .foregroundStyle(DS.Shield.ink)
         }
     }
 }

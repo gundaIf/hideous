@@ -5,10 +5,11 @@
 ## Principles
 
 1. **Native first.** Use SF Pro, SF Symbols, system materials and semantic colors. If macOS already has a control for something, use it.
-2. **One accent, one meaning.** Coral (`#FF6B54`) means "people can see your screen right now". It shows up only while Clean Mode is on: the open eye, the status line and the main switch. It's never used for decoration.
+2. **One accent, one meaning, one place.** Coral (`#FF6B54`) means "people can see your screen right now". It appears only on the eye (in the menu bar and the popover), and only while Clean Mode is on. The status line and the switch use standard system colors. Coral is never decoration.
 3. **Quiet when private, unmistakable when live.** When Clean Mode is off, everything is monochrome. When it's on, the eye opens and glows.
-4. **Hidden things look calm, not censored.** Private windows get frosted glass, never black boxes.
+4. **Hidden things look calm, not censored.** Private windows get frosted glass, never black boxes. The calm desktop cover is tinted from your own wallpaper, so it still feels like your Mac.
 5. **Short, physical motion.** Springs and fades of about a quarter second. Nothing loops.
+6. **No stray values.** Every size, color, opacity and duration comes from `DesignSystem.swift`. If a view needs a new value, it becomes a token first.
 
 ## Tokens
 
@@ -16,9 +17,12 @@
 | --- | --- |
 | Space (4 pt grid) | xxs 2, xs 4, s 8, m 12, l 16, xl 24 |
 | Radius (continuous corners) | control 6, tile 12, shield 12 |
-| Type (SF Pro) | title 15 semibold, label 12 medium, body 12, caption 11 |
-| Color | primary and secondary ink, fill 5%, strong fill 9%, hairline 8%, warning orange, live coral |
-| Materials | the popover's own material; shields use `hudWindow` behind-window blur with a 28% black tint |
+| Size | popover 320, tile icon 28, header eye 40, desktop picker 150, shield picker 110, app icon 18 |
+| Type (SF Pro) | label 12 medium, body 12, caption 11, symbol 13 medium, shield symbol 24 medium, dismiss glyph 9 bold |
+| Color | primary and secondary ink, fill 5%, strong fill 9%, hairline 8%, warning orange, live coral (eye only) |
+| Materials | the popover's own material; shields use `hudWindow` behind-window blur with a 28% black tint and 85% white ink |
+| Eye glow | coral at 45%, 6 pt radius, only while live |
+| Calm cover | wallpaper's average color darkened to 22% (top left) and 34% (bottom right), a 6% white highlight at (0.3, 0.25) with a 900 pt radius; falls back to a fixed deep blue-grey gradient if the wallpaper can't be read |
 | Motion | quick 0.18 s ease-out (hover), standard spring 0.35 s (toggles, layout), eye spring 0.35 s, fade 0.25 s (covers and shields), blink 0.28 s (menu bar eye) |
 
 ## The eye
@@ -33,5 +37,5 @@ The eye is the only custom glyph. It's drawn in code (`EyeGeometry`) in a 20 × 
 
 - The popover is 320 pt wide with 16 pt padding.
 - Sections are spaced 16 pt apart, and tiles sit 8 pt apart.
-- The order from top to bottom is: header (eye, title, status, switch), a 2 × 2 grid of scene tiles, the options for the tiles that are on, a hairline divider, detection, issues, then the footer.
+- The order from top to bottom is: header (eye, status line, switch; no title, and the switch carries the "Clean Mode" accessibility label), a 2 × 2 grid of scene tiles, the options for the tiles that are on, a hairline divider, detection, issues, then the footer.
 - Tiles fill quietly on hover. The icon circle uses the system accent color when the tile is on.

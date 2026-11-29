@@ -117,7 +117,7 @@ struct EyeView: View {
                 .fill(color)
         }
         .frame(width: size, height: size * EyeGeometry.size.height / EyeGeometry.size.width)
-        .shadow(color: isOpen ? Palette.liveColor.opacity(0.45) : .clear, radius: isOpen ? 6 : 0)
+        .shadow(color: isOpen ? Palette.liveColor.opacity(DS.Glow.opacity) : .clear, radius: isOpen ? DS.Glow.radius : 0)
         .animation(DS.Motion.eye, value: isOpen)
     }
 }

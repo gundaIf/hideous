@@ -10,7 +10,7 @@ import SwiftUI
 
 /// The only custom colors in the app.
 enum Palette {
-    /// Live accent. Used only while Clean Mode is on, never as decoration.
+    /// Live accent. Used only by the eye, and only while Clean Mode is on.
     static let live = NSColor(srgbRed: 1.0, green: 0.42, blue: 0.33, alpha: 1)
     static let liveColor = Color(nsColor: live)
 }
@@ -35,15 +35,24 @@ enum DS {
         static let popoverWidth: CGFloat = 320
         static let tileIcon: CGFloat = 28
         static let headerEye: CGFloat = 40
+        /// Segmented picker for the desktop style (Wallpaper / Calm).
+        static let desktopPicker: CGFloat = 150
+        /// Segmented picker for the shield style (Blur / Hide).
+        static let shieldPicker: CGFloat = 110
+        /// App icons in the private apps list.
+        static let appIcon: CGFloat = 18
     }
 
     /// Type is always SF Pro at system sizes. No custom fonts, no all caps.
     enum Font {
-        static let title = SwiftUI.Font.system(size: 15, weight: .semibold)
         static let label = SwiftUI.Font.system(size: 12, weight: .medium)
         static let body = SwiftUI.Font.system(size: 12)
         static let caption = SwiftUI.Font.system(size: 11)
         static let symbol = SwiftUI.Font.system(size: 13, weight: .medium)
+        /// The eye.slash glyph in the middle of a window shield.
+        static let shieldSymbol = SwiftUI.Font.system(size: 24, weight: .medium)
+        /// The small remove (xmark) glyph on app rows.
+        static let dismissGlyph = SwiftUI.Font.system(size: 9, weight: .bold)
     }
 
     /// Semantic colors only, so light and dark mode come for free.
@@ -54,6 +63,34 @@ enum DS {
         static let fillStrong = Color.primary.opacity(0.09)
         static let hairline = Color.primary.opacity(0.08)
         static let warning = Color.orange
+    }
+
+    /// Frosted glass over private windows.
+    enum Shield {
+        /// Dark tint over the hudWindow blur.
+        static let tint = Color.black.opacity(0.28)
+        /// Glyph and label on the glass.
+        static let ink = Color.white.opacity(0.85)
+    }
+
+    /// The eye's soft glow while live.
+    enum Glow {
+        static let opacity: Double = 0.45
+        static let radius: CGFloat = 6
+    }
+
+    /// The calm desktop cover. It's tinted from the user's own wallpaper; these
+    /// are the fallback when the wallpaper can't be read.
+    enum Calm {
+        static let fallbackTop = Color(red: 0.10, green: 0.11, blue: 0.14)
+        static let fallbackBottom = Color(red: 0.17, green: 0.16, blue: 0.21)
+        /// How much of the wallpaper's average color survives (the rest is black).
+        static let topBrightness: CGFloat = 0.22
+        static let bottomBrightness: CGFloat = 0.34
+        /// The faint light in the upper left.
+        static let highlight = Color.white.opacity(0.06)
+        static let highlightCenter = UnitPoint(x: 0.3, y: 0.25)
+        static let highlightRadius: CGFloat = 900
     }
 
     /// Motion is short and physical. Nothing loops except the live pulse.

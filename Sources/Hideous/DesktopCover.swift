@@ -80,7 +80,26 @@ final class DesktopCover {
            let image = NSImage(contentsOf: url) {
             return FillImageView(image: image)
         }
-        return NSHostingView(rootView: CalmBackdrop())
+        return NSHostingView(rootView: CalmBackdrop(tint: wallpaperAverage(for: screen)))
+    }
+
+    /// The wallpaper's average color, found by drawing it into a single pixel.
+    /// Nil if the wallpaper can't be read (dynamic or missing images, for example).
+    private static func wallpaperAverage(for screen: NSScreen) -> NSColor? {
+        guard let url = NSWorkspace.shared.desktopImageURL(for: screen),
+              let image = NSImage(contentsOf: url),
+              let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1, pixelsHigh: 1,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: rep)
+        else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
+        image.draw(in: NSRect(x: 0, y: 0, width: 1, height: 1), from: .zero, operation: .copy, fraction: 1)
+        context.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB)
     }
 }
 
@@ -98,16 +117,26 @@ private final class FillImageView: NSView {
 }
 
 /// A quiet backdrop for screen shares: deep, low contrast, nothing to read.
+/// Tinted from the wallpaper's average color so it still feels like your desktop.
 struct CalmBackdrop: View {
+    /// Average wallpaper color. Nil falls back to the fixed calm gradient.
+    var tint: NSColor? = nil
+
+    private var colors: [Color] {
+        guard let tint else { return [DS.Calm.fallbackTop, DS.Calm.fallbackBottom] }
+        return [Self.darken(tint, to: DS.Calm.topBrightness), Self.darken(tint, to: DS.Calm.bottomBrightness)]
+    }
+
+    private static func darken(_ color: NSColor, to brightness: CGFloat) -> Color {
+        Color(nsColor: color.blended(withFraction: 1 - brightness, of: .black) ?? color)
+    }
+
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [Color(red: 0.10, green: 0.11, blue: 0.14), Color(red: 0.17, green: 0.16, blue: 0.21)],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
+            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
             RadialGradient(
-                colors: [Color.white.opacity(0.06), .clear],
-                center: .init(x: 0.3, y: 0.25), startRadius: 0, endRadius: 900
+                colors: [DS.Calm.highlight, .clear],
+                center: DS.Calm.highlightCenter, startRadius: 0, endRadius: DS.Calm.highlightRadius
             )
         }
         .ignoresSafeArea()

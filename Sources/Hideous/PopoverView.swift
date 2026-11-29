@@ -27,21 +27,18 @@ struct PopoverView: View {
     private var header: some View {
         HStack(spacing: DS.Space.m) {
             EyeView(isOpen: mode.isActive, size: DS.Size.headerEye)
-            VStack(alignment: .leading, spacing: DS.Space.xxs) {
-                Text("Clean Mode").font(DS.Font.title)
-                Text(mode.statusText)
-                    .font(DS.Font.caption)
-                    .foregroundStyle(mode.isActive ? Palette.liveColor : DS.Ink.secondary)
-                    .contentTransition(.opacity)
-            }
+            Text(mode.statusText)
+                .font(DS.Font.label)
+                .foregroundStyle(mode.isActive ? DS.Ink.primary : DS.Ink.secondary)
+                .contentTransition(.opacity)
             Spacer()
             Toggle("Clean Mode", isOn: Binding(
                 get: { mode.isActive },
                 set: { _ in mode.toggle() }
             ))
             .toggleStyle(.switch)
-            .tint(Palette.liveColor)
             .labelsHidden()
+            .accessibilityLabel("Clean Mode")
         }
     }
 
@@ -65,7 +62,7 @@ struct PopoverView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 150)
+            .frame(width: DS.Size.desktopPicker)
         }
     }
 
@@ -159,7 +156,7 @@ private struct PrivateAppsSection: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 110)
+                .frame(width: DS.Size.shieldPicker)
             }
 
             VStack(spacing: DS.Space.xxs) {
@@ -208,13 +205,13 @@ private struct AppRow: View {
     var body: some View {
         HStack(spacing: DS.Space.s) {
             if let icon = AppInfo.icon(for: bundleID) {
-                Image(nsImage: icon).resizable().frame(width: 18, height: 18)
+                Image(nsImage: icon).resizable().frame(width: DS.Size.appIcon, height: DS.Size.appIcon)
             }
             Text(AppInfo.name(for: bundleID)).font(DS.Font.body)
             Spacer()
             Button(action: onRemove) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(DS.Font.dismissGlyph)
                     .foregroundStyle(DS.Ink.secondary)
             }
             .buttonStyle(.plain)
