@@ -7,8 +7,12 @@ CONFIG="${1:-release}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-swift build -c "$CONFIG"
-BIN="$(swift build -c "$CONFIG" --show-bin-path)/Hideous"
+# Native build system: the newer default (swiftbuild) fails to start with some
+# Command Line Tools installs ("Unknown error parsing property list"), even on an
+# empty package. Override with SWIFT_BUILD_SYSTEM=swiftbuild if yours works.
+BS="${SWIFT_BUILD_SYSTEM:-native}"
+swift build -c "$CONFIG" --build-system "$BS"
+BIN="$(swift build -c "$CONFIG" --build-system "$BS" --show-bin-path)/Hideous"
 
 APP="$ROOT/build/Hideous.app"
 rm -rf "$APP"

@@ -115,7 +115,7 @@ private struct SceneTile: View {
     let detail: String
     let symbol: String
     @Binding var isOn: Bool
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     var body: some View {
         Button {
@@ -203,7 +203,7 @@ private struct PrivateAppsSection: View {
 private struct AppRow: View {
     let bundleID: String
     let onRemove: () -> Void
-    @State private var hovering = false
+    @ViewState private var hovering = false
 
     var body: some View {
         HStack(spacing: DS.Space.s) {
@@ -248,7 +248,7 @@ private struct IssueRow: View {
 }
 
 private struct LaunchAtLoginToggle: View {
-    @State private var enabled = SMAppService.mainApp.status == .enabled
+    @ViewState private var enabled = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         Toggle(isOn: Binding(
@@ -268,3 +268,8 @@ private struct LaunchAtLoginToggle: View {
         .foregroundStyle(DS.Ink.secondary)
     }
 }
+
+/// SwiftUI's `State` property wrapper, reached through an alias. In newer SDKs `@State`
+/// resolves to a macro whose plugin ships only with full Xcode, so builds with the
+/// Command Line Tools alone fail. The alias picks the property wrapper, same behaviour.
+typealias ViewState = SwiftUI.State
