@@ -60,9 +60,10 @@ final class MenuBarTucker {
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                // Another app's menus take a different amount of room: fit again.
+                // Another app's menus take a different amount of room: fit again, once
+                // its menus have settled. The icons stay folded throughout.
                 guard let self, self.isEnabled, !self.isUnfolded else { return }
-                self.fold()
+                self.refit()
             }
         }
         launchObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -193,6 +194,7 @@ final class MenuBarTucker {
     private func fold(retrying: Bool) {
         guard isEnabled else { return }
         cancelFold()
+        let wasFolded = !isUnfolded
         // While open, frames are reliable: note where everything sits right now, in case
         // icons were dragged since the last look.
         if isUnfolded { measureLayout() }
@@ -203,18 +205,88 @@ final class MenuBarTucker {
         guard let app = NSWorkspace.shared.frontmostApplication,
               let layout, let baseline = MenuBarAX.frontmostMenus()
         else {
-            HideousLog.write("couldn't read the menu bar; leaving icons unfolded")
-            unfold(scheduling: false)
+            let name = NSWorkspace.shared.frontmostApplication?.localizedName ?? "the front app"
+            if wasFolded {
+                // Already folded: whatever is in front has no menus to squeeze, or they
+                // can't be read yet. Leave the fold as it is.
+                HideousLog.write("couldn't read \(name)'s menus; kept the icons folded")
+            } else {
+                HideousLog.write("couldn't read \(name)'s menus; leaving icons unfolded for now")
+                unfold(scheduling: true)
+            }
             return
         }
         // The app's menus at their natural width: measured ahead of time, or, failing
-        // that, the widest menus seen in any app, which is always safe.
+        // that, the widest menus seen in any app, which is always safe. On a retry the
+        // baseline was just read uncrowded, so take whichever of the two ends later.
         let key = app.bundleIdentifier ?? ""
-        let menusEnd = naturalMenus[key]?.map(\.frame.maxX).max()
-            ?? naturalMenus.values.compactMap { $0.map(\.frame.maxX).max() }.max()
-            ?? baseline.map(\.frame.maxX).max()
-            ?? layout.dividerRight
+        let natural = naturalMenus[key]?.map(\.frame.maxX).max()
+        let widest = naturalMenus.values.compactMap { $0.map(\.frame.maxX).max() }.max()
+        let base = baseline.map(\.frame.maxX).max()
+        let menusEnd = retrying
+            ? ([natural, base].compactMap { $0 }.max() ?? layout.dividerRight)
+            : (natural ?? widest ?? base ?? layout.dividerRight)
         apply(layout: layout, menusEnd: menusEnd, baseline: baseline, current: current, retrying: retrying)
+    }
+
+    /// Fits the fold to a newly frontmost app without unfolding. Waits for the app's menus
+    /// to settle (Electron apps fill theirs in after activating), sizes the line from its
+    /// natural menus, then checks them. The menus aren't read as a baseline straight away:
+    /// right after a switch they're still laid out against the previous app's fold, and
+    /// may be squeezed by it.
+    private func refit() {
+        guard isEnabled, !isUnfolded else { return }
+        cancelFold()
+        generation += 1
+        let current = generation
+        waitForSettledMenus(current: current, tries: 0, last: nil) { [weak self] menus in
+            guard let self, self.generation == current, !self.isUnfolded else { return }
+            guard let menus, let app = NSWorkspace.shared.frontmostApplication, let layout = self.layout else {
+                let name = NSWorkspace.shared.frontmostApplication?.localizedName ?? "the front app"
+                HideousLog.write("couldn't read \(name)'s menus; kept the icons folded")
+                return
+            }
+            let key = app.bundleIdentifier ?? ""
+            guard let natural = self.naturalMenus[key] else {
+                // Never seen this app's menus uncrowded: read them cleanly first.
+                self.cleanRefit(current: current)
+                return
+            }
+            let menusEnd = natural.map(\.frame.maxX).max() ?? menus.map(\.frame.maxX).max() ?? layout.dividerRight
+            self.shield.hide()
+            self.apply(layout: layout, menusEnd: menusEnd, baseline: natural, current: current, retrying: false,
+                       widthsOnly: true)
+        }
+    }
+
+    /// Reads the front app's menus until two reads in a row agree, or gives up.
+    private func waitForSettledMenus(current: Int, tries: Int, last: [MenuBarAX.Menu]?,
+                                     then done: @escaping ([MenuBarAX.Menu]?) -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.menuSettlePoll) { [weak self] in
+            guard let self, self.generation == current else { return }
+            let now = MenuBarAX.frontmostMenus()
+            if let now, let last, Self.sameMenus(now, last, widthsOnly: false) { return done(now) }
+            guard tries < DS.Motion.menuSettleTries else { return done(now) }
+            self.waitForSettledMenus(current: current, tries: tries + 1, last: now, then: done)
+        }
+    }
+
+    /// Shortens the line for a moment so the front app's menus lay out uncrowded, reads
+    /// them, then folds again with a fresh baseline. The tucked icons may flash briefly.
+    private func cleanRefit(current: Int) {
+        guard let divider else { return }
+        shield.hide()
+        menuWatch?.invalidate()
+        menuWatch = nil
+        divider.length = DS.Size.dividerOpen
+        DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
+            guard let self, self.generation == current, !self.isUnfolded else { return }
+            if let app = NSWorkspace.shared.frontmostApplication, let key = app.bundleIdentifier,
+               let menus = MenuBarAX.frontmostMenus() {
+                self.naturalMenus[key] = menus
+            }
+            self.fold(retrying: true)
+        }
     }
 
     // MARK: - Private
@@ -287,7 +359,8 @@ final class MenuBarTucker {
     /// right. macOS then moves the line and every icon to its left into its overflow, and
     /// draws its « right beside the visible icons, so nothing is left on the app's side
     /// of the bar and the visible icons stay packed against the eye.
-    private func apply(layout: Layout, menusEnd: CGFloat, baseline: [MenuBarAX.Menu], current: Int, retrying: Bool) {
+    private func apply(layout: Layout, menusEnd: CGFloat, baseline: [MenuBarAX.Menu], current: Int, retrying: Bool,
+                       widthsOnly: Bool = false) {
         // Nothing left of the line: the eye just closes.
         guard layout.hasTucked else {
             renderDivider(open: false)
@@ -300,19 +373,27 @@ final class MenuBarTucker {
         setLength(NSStatusItem.squareLength)
         DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
             guard let self, self.generation == current else { return }
-            self.check(baseline: baseline)
+            self.check(baseline: baseline, current: current, retrying: retrying, widthsOnly: widthsOnly)
         }
     }
 
-    /// Undoes the fold if the app's menus moved or shrank.
-    private func check(baseline: [MenuBarAX.Menu]) {
-        guard menusMatch(baseline) else {
-            HideousLog.write("tucking moved the app's menus; unfolded to put them back")
-            unfold(scheduling: false)
-            onUnsafeFold?()
+    /// Checks the fold left the app's menus as they were. If not, reads them uncrowded
+    /// and tries once more; only if that fails too does the eye open to put them back.
+    private func check(baseline: [MenuBarAX.Menu], current: Int, retrying: Bool, widthsOnly: Bool) {
+        let now = MenuBarAX.frontmostMenus()
+        guard let now, Self.sameMenus(now, baseline, widthsOnly: widthsOnly) else {
+            let app = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+            HideousLog.write("menus of \(app) differ after folding: expected \(Self.describe(baseline)), got \(now.map(Self.describe) ?? "nothing")")
+            if retrying {
+                HideousLog.write("tucking moved the app's menus; unfolded to put them back")
+                unfold(scheduling: false)
+                onUnsafeFold?()
+            } else {
+                cleanRefit(current: current)
+            }
             return
         }
-        foldedMenus = baseline
+        foldedMenus = now
         foldedApp = NSWorkspace.shared.frontmostApplication?.processIdentifier
         if let layout { shield.show(leftOf: layout.firstVisibleX) }
         startMenuWatch()
@@ -320,7 +401,19 @@ final class MenuBarTucker {
 
     private func menusMatch(_ baseline: [MenuBarAX.Menu]) -> Bool {
         guard let now = MenuBarAX.frontmostMenus() else { return false }
-        return now.count == baseline.count && zip(now, baseline).allSatisfy { $0.matches($1) }
+        return Self.sameMenus(now, baseline, widthsOnly: false)
+    }
+
+    /// Same menus, in the same places (or, with `widthsOnly`, just the same titles and
+    /// widths: menus read from an app in the background may sit at other x positions).
+    private static func sameMenus(_ a: [MenuBarAX.Menu], _ b: [MenuBarAX.Menu], widthsOnly: Bool) -> Bool {
+        a.count == b.count && zip(a, b).allSatisfy {
+            widthsOnly ? $0.title == $1.title && abs($0.frame.width - $1.frame.width) <= 1 : $0.matches($1)
+        }
+    }
+
+    private static func describe(_ menus: [MenuBarAX.Menu]) -> String {
+        menus.map { "\($0.title)@\(Int($0.frame.minX))+\(Int($0.frame.width))" }.joined(separator: " ")
     }
 
     /// The front app's menus as they were when the icons folded.
@@ -344,9 +437,16 @@ final class MenuBarTucker {
                 let menusEnd = folded.map(\.frame.maxX).max() ?? 0
                 let probes = stride(from: menusEnd * 0.3, to: menusEnd, by: max(menusEnd * 0.2, 1)).map { $0 }
                 let revealed = MenuBarAX.statusItemCoversMenus(at: probes)
-                if revealed || !self.menusMatch(folded) {
-                    HideousLog.write("\(revealed ? "macOS showed the tucked icons over the app's menus" : "the app's menus were cut short") while folded; opened the eye")
+                if revealed {
+                    HideousLog.write("macOS showed the tucked icons over the app's menus while folded; opened the eye")
                     self.unfold()
+                } else if !self.menusMatch(folded) {
+                    // The app changed its menus (Electron apps do, window to window), or
+                    // they got cut short. Fit again rather than opening the eye.
+                    HideousLog.write("the app's menus changed while folded; fitting again")
+                    self.menuWatch?.invalidate()
+                    self.menuWatch = nil
+                    self.refit()
                 }
             }
         }

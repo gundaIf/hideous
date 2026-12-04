@@ -146,6 +146,10 @@ enum DS {
         static let menuWatch: TimeInterval = 0.5
         /// After an app launches, wait this long before reading its menus.
         static let launchMeasureDelay: TimeInterval = 2
+        /// After the front app changes, how often to read its menus until they settle,
+        /// and how many reads before giving up.
+        static let menuSettlePoll: TimeInterval = 0.15
+        static let menuSettleTries = 12
     }
 }
 
