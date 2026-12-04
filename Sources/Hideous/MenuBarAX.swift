@@ -86,7 +86,21 @@ enum MenuBarAX {
             guard AXUIElementCopyElementAtPosition(systemWide, Float(x), y, &element) == .success, let element,
                   let item = statusItem(element)
             else { continue }
-            if item.pid != front { return true }
+            if item.pid != front {
+                // Another app's own menu, still drawn while the switch to the front app
+                // settles, isn't a tucked icon.
+                let hitTitle: String = attribute(element, kAXTitleAttribute) ?? ""
+                if !hitTitle.isEmpty, let ownerMenus = menus(of: item.pid),
+                   ownerMenus.contains(where: { $0.title == hitTitle && abs($0.frame.minX - item.frame.minX) <= 1 }) {
+                    continue
+                }
+                let owner = NSRunningApplication(processIdentifier: item.pid)
+                let subrole: String = attribute(element, kAXSubroleAttribute) ?? "-"
+                let title: String = attribute(element, kAXTitleAttribute) ?? ""
+                let frontName = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+                HideousLog.write("probe x=\(Int(x)) hit \(owner?.localizedName ?? "pid \(item.pid)") [\(owner?.bundleIdentifier ?? "-")] subrole=\(subrole) title=\(title) frame=\(Int(item.frame.minX))+\(Int(item.frame.width)); front=\(frontName)")
+                return true
+            }
         }
         return false
     }
@@ -100,7 +114,7 @@ enum MenuBarAX {
             if role == kAXMenuBarItemRole as String, let frame = frame(of: el) {
                 var pid: pid_t = 0
                 AXUIElementGetPid(el, &pid)
-                return StatusItem(pid: pid, frame: frame)
+                return StatusItem(pid: pid, frame: frame, title: attribute(el, kAXTitleAttribute) ?? "")
             }
             if role == kAXMenuBarRole as String { return nil }
             current = attribute(el, kAXParentAttribute)
@@ -111,6 +125,7 @@ enum MenuBarAX {
     struct StatusItem {
         let pid: pid_t
         let frame: CGRect
+        var title = ""
     }
 
     struct Menu: Equatable {

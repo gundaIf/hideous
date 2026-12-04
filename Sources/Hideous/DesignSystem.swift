@@ -150,6 +150,10 @@ enum DS {
         /// and how many reads before giving up.
         static let menuSettlePoll: TimeInterval = 0.15
         static let menuSettleTries = 12
+        /// If the front app's menus can't be read yet, try again after this long.
+        static let menuReadRetry: TimeInterval = 2.5
+        /// How many times to lengthen the line if tucked icons still show after a fold.
+        static let ensureHiddenTries = 3
     }
 }
 
