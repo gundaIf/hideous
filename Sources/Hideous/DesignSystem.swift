@@ -54,6 +54,9 @@ enum DS {
         /// Folded, the line is this much longer than the room it has, so macOS overflows
         /// it, and everything left of it, behind its «.
         static let overflowMargin: CGFloat = 24
+        /// The widest one menu bar item can be, as a share of the screen. macOS drops
+        /// anything wider on its own instead of overflowing the icons beside it.
+        static let maxItemFraction: CGFloat = 0.45
         /// Spacing of the hit-test probes used to find menu bar items.
         static let scanStep: CGFloat = 4
         /// The menu bar adds this much padding to every item's length.
@@ -152,7 +155,9 @@ enum DS {
         static let menuSettleTries = 12
         /// If the front app's menus can't be read yet, try again after this long.
         static let menuReadRetry: TimeInterval = 2.5
-        /// How many times to lengthen the line if tucked icons still show after a fold.
+        /// How many times to fit again for an app that keeps adding menus.
+        static let settleRefits = 4
+        /// How many times to take up more room if tucked icons still show after a fold.
         static let ensureHiddenTries = 3
     }
 }

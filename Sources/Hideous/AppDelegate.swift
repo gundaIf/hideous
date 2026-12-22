@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var blinkTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        HideousLog.write("Hideous \(version) started")
         mode = CleanMode(prefs: .shared)
 
         // 0.2.x had a divider and a spacer item; forget where they were.
@@ -81,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         mode.deactivate()
+        HideousLog.write("Hideous quit")
     }
 
     /// Click folds or unfolds the tucked icons. Option-click or right-click opens the
