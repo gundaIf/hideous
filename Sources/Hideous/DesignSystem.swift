@@ -55,8 +55,9 @@ enum DS {
         /// it, and everything left of it, behind its «.
         static let overflowMargin: CGFloat = 24
         /// The widest one menu bar item can be, as a share of the screen. macOS drops
-        /// anything wider on its own instead of overflowing the icons beside it.
-        static let maxItemFraction: CGFloat = 0.45
+        /// anything wider on its own instead of overflowing the icons beside it. Measured
+        /// on macOS 27.2 at 1440 pt: 704 pt works, 705 doesn't (half, less item padding).
+        static let maxItemFraction: CGFloat = 0.48
         /// Spacing of the hit-test probes used to find menu bar items.
         static let scanStep: CGFloat = 4
         /// The menu bar adds this much padding to every item's length.

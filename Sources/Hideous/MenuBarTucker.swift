@@ -8,8 +8,7 @@ import AppKit
 ///
 /// How: folded, the line's status item is made just too long for the free room, so macOS
 /// moves it and the icons to its left behind its own «.
-/// macOS won't lay out one item wider than about half the screen; if more room is
-/// free, the eye's item stretches by the difference, its glyph pinned to the right end.
+/// macOS won't lay out one item wider than half the screen, so the line stops short of that.
 /// No private APIs.
 ///
 /// Safety: macOS may squeeze the frontmost app's menus instead of hiding icons, so the
@@ -185,7 +184,6 @@ final class MenuBarTucker {
         shield.hide()
         generation += 1
         openedForSafety = false
-        eyeExtra = 0
         cancelFold()
         setUnfolded(true)
         setLength(NSStatusItem.squareLength)
@@ -304,8 +302,6 @@ final class MenuBarTucker {
         menuWatch?.invalidate()
         menuWatch = nil
         divider.length = DS.Size.dividerOpen
-        eyeExtra = 0
-        setLength(NSStatusItem.squareLength)
         DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
             guard let self, self.generation == current, !self.isUnfolded else { return }
             if let app = NSWorkspace.shared.frontmostApplication, let key = app.bundleIdentifier,
@@ -401,23 +397,19 @@ final class MenuBarTucker {
         }
     }
 
-    /// Takes up this much of the bar. macOS won't lay out one item wider than about half
-    /// the screen: it drops an item like that on its own and lets the tucked icons back
-    /// out. So the line takes what one item can, and the eye's item takes any rest.
+    /// Takes up this much of the bar, as far as one item can. macOS won't lay out an item
+    /// wider than half the screen: it drops that item on its own and lets the tucked icons
+    /// back out. The eye never stretches: that would push the visible icons away from it.
     private func setRoom(_ total: CGFloat) {
         let screenWidth = eye.button?.window?.screen?.frame.width ?? NSScreen.main?.frame.width ?? 0
-        let room = min(total, screenWidth)
-        let line = min(room, screenWidth * DS.Size.maxItemFraction)
-        foldRoom = room
-        eyeExtra = room - line
-        divider?.length = line
-        setLength(eyeExtra > 0 ? NSStatusBar.system.thickness + eyeExtra : NSStatusItem.squareLength)
+        foldRoom = min(total, screenWidth * DS.Size.maxItemFraction)
+        divider?.length = foldRoom
     }
 
     /// Covers macOS's «, which sits just left of the first visible icon.
     private func showShield() {
         guard let layout else { return }
-        shield.show(leftOf: layout.firstVisibleX - eyeExtra)
+        shield.show(leftOf: layout.firstVisibleX)
     }
 
     /// Checks the fold left the app's menus as they were. If they were squeezed, reads them
@@ -492,7 +484,7 @@ final class MenuBarTucker {
         let front = NSWorkspace.shared.frontmostApplication
         let menus = MenuBarAX.frontmostMenus()
         let menusEnd = menus?.map(\.frame.maxX).max() ?? 0
-        let limit = layout.firstVisibleX - eyeExtra - DS.Size.overflowControlWidth - 2
+        let limit = layout.firstVisibleX - DS.Size.overflowControlWidth - 2
         let showing = MenuBarAX.statusItems(from: menusEnd + 1).filter { item in
             guard item.pid != ownPID, item.pid != front?.processIdentifier, item.frame.maxX <= limit else { return false }
             // Not another app's menu title, still on screen while the switch settles.
@@ -572,10 +564,8 @@ final class MenuBarTucker {
     private lazy var shield = OverflowShield { [weak self] in self?.unfold() }
     private var menuWatch: Timer?
     private var revealedOnce = false
-    /// The room the line and the eye take up between them while folded.
+    /// The room the line takes up while folded.
     private var foldRoom: CGFloat = 0
-    /// How much of that is the eye's item, beyond its normal width.
-    private var eyeExtra: CGFloat = 0
     /// The generation whose ensureHidden pass is still running, if any.
     private var ensuring: Int?
     /// Refits since the front app changed because it was still adding menus.
