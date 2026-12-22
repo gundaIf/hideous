@@ -6,10 +6,9 @@ import AppKit
 /// left of the line and close the eye: they're tucked away inside it. Icons to the
 /// line's right stay visible.
 ///
-/// How: folded, the line's status item stretches leftward across the free room, until
-/// the icons to its left have nowhere to go and macOS moves them behind its own «.
-/// macOS won't lay out one item wider than about half the screen; if more room is
-/// free, the eye's item stretches by the difference, its glyph pinned to the right end.
+/// How: folded, the line's status item is made just too long for the free room, so macOS
+/// moves it and the icons to its left behind its own «.
+/// macOS won't lay out one item wider than half the screen, so the line stops short of that.
 /// No private APIs.
 ///
 /// Safety: macOS may squeeze the frontmost app's menus instead of hiding icons, so the
@@ -62,8 +61,14 @@ final class MenuBarTucker {
             MainActor.assumeIsolated {
                 // Another app's menus take a different amount of room: fit again, once
                 // its menus have settled. The icons stay folded throughout.
-                guard let self, self.isEnabled, !self.isUnfolded else { return }
-                self.refit()
+                guard let self, self.isEnabled else { return }
+                self.settleRefits = 0
+                if self.isUnfolded {
+                    // The eye was opened to protect the last app's menus: try this one.
+                    if self.openedForSafety { self.foldAfterSettling() }
+                } else {
+                    self.refit()
+                }
             }
         }
         launchObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -178,6 +183,7 @@ final class MenuBarTucker {
         menuWatch = nil
         shield.hide()
         generation += 1
+        openedForSafety = false
         cancelFold()
         setUnfolded(true)
         setLength(NSStatusItem.squareLength)
@@ -204,6 +210,7 @@ final class MenuBarTucker {
         // icons were dragged since the last look.
         if isUnfolded { measureLayout() }
         generation += 1
+        openedForSafety = false
         let current = generation
         setUnfolded(false)
 
@@ -382,47 +389,102 @@ final class MenuBarTucker {
             renderDivider(open: false)
             return
         }
-        let screenWidth = eye.button?.window?.screen?.frame.width ?? NSScreen.main?.frame.width ?? 0
-        let length = min(layout.dividerRight - menusEnd + DS.Size.overflowMargin, screenWidth)
         renderDivider(open: false)
-        divider?.length = length
-        setLength(NSStatusItem.squareLength)
+        setRoom(layout.dividerRight - menusEnd + DS.Size.overflowMargin)
         DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
             guard let self, self.generation == current else { return }
             self.check(baseline: baseline, current: current, retrying: retrying, widthsOnly: widthsOnly)
         }
     }
 
-    /// Checks the fold left the app's menus as they were. If not, reads them uncrowded
-    /// and tries once more; only if that fails too does the eye open to put them back.
+    /// Takes up this much of the bar, as far as one item can. macOS won't lay out an item
+    /// wider than half the screen: it drops that item on its own and lets the tucked icons
+    /// back out. The eye never stretches: that would push the visible icons away from it.
+    private func setRoom(_ total: CGFloat) {
+        foldRoom = min(total, maxRoom)
+        divider?.length = foldRoom
+    }
+
+    /// The longest the line can be.
+    private var maxRoom: CGFloat {
+        let screenWidth = eye.button?.window?.screen?.frame.width ?? NSScreen.main?.frame.width ?? 0
+        return screenWidth * DS.Size.maxItemFraction
+    }
+
+    /// Covers macOS's «, which sits just left of the first visible icon.
+    private func showShield() {
+        guard let layout else { return }
+        shield.show(leftOf: layout.firstVisibleX)
+    }
+
+    /// Checks the fold left the app's menus as they were. If they were squeezed, reads them
+    /// uncrowded and tries once more; only if that fails too does the eye open to put them
+    /// back. An app that's still adding menus isn't being squeezed: the fold is fitted again.
     private func check(baseline: [MenuBarAX.Menu], current: Int, retrying: Bool, widthsOnly: Bool) {
-        let now = MenuBarAX.frontmostMenus()
-        guard let now, Self.sameMenus(now, baseline, widthsOnly: widthsOnly) else {
-            let app = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+        let front = NSWorkspace.shared.frontmostApplication
+        let app = front?.localizedName ?? "?"
+        guard let now = MenuBarAX.frontmostMenus(), !Self.squeezed(now, from: baseline) else {
+            let now = MenuBarAX.frontmostMenus()
             HideousLog.write("menus of \(app) differ after folding: expected \(Self.describe(baseline)), got \(now.map(Self.describe) ?? "nothing")")
             if retrying {
                 HideousLog.write("tucking moved the app's menus; unfolded to put them back")
-                unfold(scheduling: false)
-                onUnsafeFold?()
+                openForSafety(app: front?.processIdentifier)
             } else {
                 cleanRefit(current: current)
             }
             return
         }
+        if !Self.sameMenus(now, baseline, widthsOnly: widthsOnly) {
+            if let key = front?.bundleIdentifier { naturalMenus[key] = now }
+            if settleRefits < DS.Motion.settleRefits {
+                settleRefits += 1
+                HideousLog.write("\(app) is still adding menus; fitting again")
+                refit()
+                return
+            }
+        }
         foldedMenus = now
-        foldedApp = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        if let layout { shield.show(leftOf: layout.firstVisibleX) }
+        foldedApp = front?.processIdentifier
+        showShield()
         startMenuWatch()
         ensureHidden(current: current)
     }
 
+    /// Opens the eye because folding squeezed the app's menus. It folds again by itself:
+    /// once after the usual pause, and whenever another app comes to the front.
+    private func openForSafety(app: pid_t?) {
+        let firstTime = app != unsafeApp
+        unsafeApp = app
+        unfold(scheduling: firstTime)
+        openedForSafety = true
+        onUnsafeFold?()
+    }
+
+    /// Folds from the open state once a newly frontmost app has had a moment to lay out.
+    private func foldAfterSettling() {
+        let current = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle * 2) { [weak self] in
+            guard let self, self.generation == current, self.isUnfolded, self.openedForSafety else { return }
+            self.fold()
+        }
+    }
+
     /// Confirms the tucked icons really went into macOS's overflow. If any still show
     /// between the app's menus and the visible icons (the line was sized for other menus,
-    /// or an app added an icon), lengthens the line by what's showing. Those icons sit in
+    /// or an app added an icon), takes up more room, by what's showing. Those icons sit in
     /// free room, so taking it can't squeeze the menus; they're checked anyway, and the
-    /// line goes back if they moved.
-    private func ensureHidden(current: Int, attempts: Int = 0, lastShowing: Int = .max) {
-        guard generation == current, isEnabled, !isUnfolded, let layout, let divider, layout.hasTucked else { return }
+    /// widths go back if they were. One pass at a time: two would undo each other's widths.
+    private func ensureHidden(current: Int) {
+        guard ensuring != current else { return }
+        ensuring = current
+        ensureHidden(current: current, attempts: 0, lastShowing: .max, startRoom: foldRoom)
+    }
+
+    private func ensureHidden(current: Int, attempts: Int, lastShowing: Int, startRoom: CGFloat) {
+        guard generation == current, isEnabled, !isUnfolded, let layout, layout.hasTucked else {
+            if ensuring == current { ensuring = nil }
+            return
+        }
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let front = NSWorkspace.shared.frontmostApplication
         let menus = MenuBarAX.frontmostMenus()
@@ -437,51 +499,58 @@ final class MenuBarTucker {
             }
             return true
         }
-        guard let first = showing.first, let last = showing.last else { return }
-        let name = front?.localizedName ?? "the front app"
-        // A line too long to fit goes into the overflow itself and lets the icons back
-        // out, so lengthening that doesn't help is undone rather than repeated.
-        guard attempts < DS.Motion.ensureHiddenTries, showing.count < lastShowing else {
-            if let undo = lengthBeforeEnsure { divider.length = undo }
-            lengthBeforeEnsure = nil
-            // More room is free than macOS will give one item (an app showing almost no
-            // menus, like Firefox's profile picker). The eye's item takes the rest, its
-            // glyph pinned to the right end; the next fold sets it back.
-            let extra = last.frame.maxX - first.frame.minX + DS.Size.overflowControlWidth
-            guard eye.length == NSStatusItem.squareLength else {
-                setLength(NSStatusItem.squareLength)
-                HideousLog.write("\(showing.count) tucked icons still show beside \(name)'s menus; left them")
-                return
-            }
-            HideousLog.write("the line can't cover the room beside \(name)'s menus; stretched the eye by \(Int(extra))")
-            shield.hide()
-            setLength(NSStatusBar.system.thickness + extra)
-            DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
-                guard let self, self.generation == current, !self.isUnfolded else { return }
-                if let menus, !self.menusMatch(menus) {
-                    HideousLog.write("stretching the eye moved \(name)'s menus; put it back")
-                    self.setLength(NSStatusItem.squareLength)
-                    return
-                }
-                self.ensureHidden(current: current, attempts: .max, lastShowing: 0)
-            }
+        guard let first = showing.first, let last = showing.last else {
+            ensuring = nil
             return
         }
-        let previous = divider.length
-        if attempts == 0 { lengthBeforeEnsure = previous }
+        let name = front?.localizedName ?? "the front app"
+        // The line is as long as an item can be, and an app with almost no menus still leaves
+        // room beside them. macOS draws no « then, so there's nothing to cover.
+        guard foldRoom < maxRoom else {
+            HideousLog.write("\(showing.count) tucked icons don't fit behind the line beside \(name)'s menus; left them")
+            shield.hide()
+            ensuring = nil
+            return
+        }
+        guard attempts < DS.Motion.ensureHiddenTries, showing.count < lastShowing else {
+            HideousLog.write("\(showing.count) tucked icons still show beside \(name)'s menus; left them")
+            setRoom(startRoom)
+            showShield()
+            ensuring = nil
+            return
+        }
+        let previous = foldRoom
         let extra = last.frame.maxX - first.frame.minX + DS.Size.overflowControlWidth
-        HideousLog.write("\(showing.count) tucked icons showed beside \(name)'s menus; lengthened the line by \(Int(extra))")
-        divider.length = previous + extra
+        HideousLog.write("\(showing.count) tucked icons showed beside \(name)'s menus; took up \(Int(extra)) more")
+        shield.hide()
+        setRoom(previous + extra)
         DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.layoutSettle) { [weak self] in
             guard let self, self.generation == current, !self.isUnfolded else { return }
-            if let menus, !self.menusMatch(menus) {
-                HideousLog.write("lengthening the line moved \(name)'s menus; put it back")
-                divider.length = previous
+            let now = MenuBarAX.frontmostMenus()
+            if let menus, now.map({ Self.squeezed($0, from: menus) }) ?? true {
+                HideousLog.write("taking up more room moved \(name)'s menus; put it back")
+                self.setRoom(previous)
+                self.showShield()
+                self.ensuring = nil
                 return
             }
-            if let menus { self.foldedMenus = MenuBarAX.frontmostMenus() ?? menus }
-            self.ensureHidden(current: current, attempts: attempts + 1, lastShowing: showing.count)
+            if let now { self.foldedMenus = now }
+            self.showShield()
+            self.ensureHidden(current: current, attempts: attempts + 1, lastShowing: showing.count, startRoom: startRoom)
         }
+    }
+
+    /// True if folding cut the menus short: one is missing or narrower. Position isn't
+    /// compared, since menus added or renamed by the app itself move the others along.
+    private static func squeezed(_ now: [MenuBarAX.Menu], from baseline: [MenuBarAX.Menu]) -> Bool {
+        var rest = now[...]
+        for menu in baseline {
+            guard let i = rest.firstIndex(where: { $0.title == menu.title }) else { return true }
+            let match = rest[i]
+            if match.frame.width < menu.frame.width - 1 { return true }
+            rest = rest[(i + 1)...]
+        }
+        return false
     }
 
     private func menusMatch(_ baseline: [MenuBarAX.Menu]) -> Bool {
@@ -508,8 +577,15 @@ final class MenuBarTucker {
     private lazy var shield = OverflowShield { [weak self] in self?.unfold() }
     private var menuWatch: Timer?
     private var revealedOnce = false
-    /// The line's length before ensureHidden started lengthening it.
-    private var lengthBeforeEnsure: CGFloat?
+    /// The room the line takes up while folded.
+    private var foldRoom: CGFloat = 0
+    /// The generation whose ensureHidden pass is still running, if any.
+    private var ensuring: Int?
+    /// Refits since the front app changed because it was still adding menus.
+    private var settleRefits = 0
+    /// True while the eye is open only because folding squeezed an app's menus.
+    private var openedForSafety = false
+    private var unsafeApp: pid_t?
 
     /// While folded, keeps an eye on the app's menus. If anything cuts them short, such as
     /// a click on macOS's «, the eye opens so the icons come back in place on the right.
