@@ -401,9 +401,14 @@ final class MenuBarTucker {
     /// wider than half the screen: it drops that item on its own and lets the tucked icons
     /// back out. The eye never stretches: that would push the visible icons away from it.
     private func setRoom(_ total: CGFloat) {
-        let screenWidth = eye.button?.window?.screen?.frame.width ?? NSScreen.main?.frame.width ?? 0
-        foldRoom = min(total, screenWidth * DS.Size.maxItemFraction)
+        foldRoom = min(total, maxRoom)
         divider?.length = foldRoom
+    }
+
+    /// The longest the line can be.
+    private var maxRoom: CGFloat {
+        let screenWidth = eye.button?.window?.screen?.frame.width ?? NSScreen.main?.frame.width ?? 0
+        return screenWidth * DS.Size.maxItemFraction
     }
 
     /// Covers macOS's «, which sits just left of the first visible icon.
@@ -499,6 +504,14 @@ final class MenuBarTucker {
             return
         }
         let name = front?.localizedName ?? "the front app"
+        // The line is as long as an item can be, and an app with almost no menus still leaves
+        // room beside them. macOS draws no « then, so there's nothing to cover.
+        guard foldRoom < maxRoom else {
+            HideousLog.write("\(showing.count) tucked icons don't fit behind the line beside \(name)'s menus; left them")
+            shield.hide()
+            ensuring = nil
+            return
+        }
         guard attempts < DS.Motion.ensureHiddenTries, showing.count < lastShowing else {
             HideousLog.write("\(showing.count) tucked icons still show beside \(name)'s menus; left them")
             setRoom(startRoom)
